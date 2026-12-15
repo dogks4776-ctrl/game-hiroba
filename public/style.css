@@ -206,3 +206,14 @@ blockquote { margin: .4rem 0; padding: .3rem .8rem; border-left: 3px solid var(-
   .stage { aspect-ratio: 4 / 3; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* 追加: 案内・共有・投稿チェック */
+.welcome { margin-bottom: 1rem; }
+.steps { padding-left: 1.3rem; display: flex; flex-direction: column; gap: .4rem; margin: .4rem 0 .8rem; }
+.qr-box { display: grid; place-items: center; min-height: 120px; }
+.qr { width: 220px; height: 220px; image-rendering: pixelated; background: #fff; border-radius: 8px; }
+.checks { display: flex; flex-direction: column; gap: .3rem; }
+.checks p { margin: 0; font-size: .9rem; word-break: break-word; }
+.check-err { color: #ff8e9b; }
+.check-warn { color: #ffd36e; }
+.check-ok { color: #6ee7a8; }

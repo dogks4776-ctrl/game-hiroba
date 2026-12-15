@@ -66,7 +66,86 @@ function gameCard(g, { showHidden = false } = {}) {
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
 }
 
+// ---------- 共有(URLコピー / QRコード) ----------
+let qrLoading = null;
+function loadQr() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (!qrLoading) {
+    qrLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'js/vendor/qrcode.js';
+      s.onload = () => (window.qrcode ? resolve(window.qrcode) : reject(new Error('QR')));
+      s.onerror = () => { qrLoading = null; reject(new Error('QR')); };
+      document.head.append(s);
+    });
+  }
+  return qrLoading;
+}
+function shareDialog(g) {
+  const url = location.origin + location.pathname + '#/game/' + g.id;
+  const qrBox = h('div', { class: 'qr-box' }, h('span', { class: 'muted' }, 'QRコードを作っています…'));
+  loadQr().then((qrcode) => {
+    const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    qrBox.replaceChildren(h('img', { class: 'qr', alt: 'QRコード', src: qr.createDataURL(8, 4) }));
+  }).catch(() => qrBox.replaceChildren(h('span', { class: 'muted' }, 'QRコードは作れませんでした(URLのコピーは使えます)')));
+  const input = h('input', { type: 'text', readonly: true, value: url, onClick: (e) => e.target.select() });
+  modal({
+    title: '🔗 このゲームを友達に教える',
+    body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, '「' + g.title + '」のURLです。QRコードを友達のカメラで読み取ってもOK。'), input, qrBox),
+    buttons: [
+      { label: 'とじる' },
+      ...(navigator.share ? [{ label: '📤 送る', onClick: () => { navigator.share({ title: g.title, url }).catch(() => {}); } }] : []),
+      { label: '📋 URLをコピー', kind: 'primary', onClick: async () => { toast((await copyText(url)) ? 'コピーしました' : 'コピーできませんでした', 'ok'); } },
+    ],
+  });
+}
+
+// ---------- 貼り付けたHTMLの整理とチェック ----------
+// Claudeの回答からコピーすると ```html ... ``` がついてくることがあるので外す
+function stripFences(text) {
+  const m = text.match(/```[a-zA-Z]*\s*\n([\s\S]*?)\n?```/);
+  return m ? m[1] : text;
+}
+function checkHtml(src, scoreMode) {
+  const out = [];
+  if (!src.trim()) return out;
+  if (/```/.test(src)) out.push({ kind: 'warn', text: '「```」という記号が入っています。投稿するときに自動で取り除きます。' });
+  const body = stripFences(src);
+  if (!/<html[\s>]|<!doctype/i.test(body) && !/<script|<canvas|<body|<div/i.test(body)) out.push({ kind: 'err', text: 'HTMLのコードに見えません。ゲームのコード全体を貼れていますか?' });
+  if (!/<meta[^>]+viewport/i.test(body)) out.push({ kind: 'warn', text: 'スマホ向けの設定(viewport)がありません。画面が小さく表示されるかもしれません。' });
+  const local = [];
+  for (const m of body.matchAll(/<(?:script|img|audio|video|source|link)\b[^>]*?\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+    const u = m[1];
+    if (/^(https?:|data:|blob:|#|\/\/|javascript:|mailto:)/i.test(u)) continue;
+    if (/^<link/i.test(m[0]) && !/rel\s*=\s*["']?stylesheet/i.test(m[0])) continue;
+    local.push(u);
+  }
+  if (local.length) out.push({ kind: 'err', text: '別ファイルを読み込んでいます(' + local.slice(0, 3).join(', ') + ')。このサイトでは表示されません。Claudeに「1つのHTMLファイルにまとめて」と頼んでね。' });
+  if (/\b(?:src|href)\s*=\s*["']http:\/\//i.test(body)) out.push({ kind: 'warn', text: 'http:// から始まる読み込みがあります。https:// でないと表示されないことがあります。' });
+  if (scoreMode && scoreMode !== 'none' && !/GameHub/.test(body)) out.push({ kind: 'warn', text: 'ハイスコアを選んでいますが、コードに GameHub.submitScore がありません。点数は記録されません。' });
+  if (!out.length) out.push({ kind: 'ok', text: '✓ 問題は見つかりませんでした(「プレビューで試す」で動くか確認してね)' });
+  return out;
+}
+
 const empty = (text, ...extra) => h('div', { class: 'empty' }, h('p', {}, text), ...extra);
+
+// ---------- はじめての人向けの案内 ----------
+function welcome() {
+  let hidden = false;
+  try { hidden = localStorage.getItem('gh_welcome_off') === '1'; } catch { /* ignore */ }
+  if (hidden) return null;
+  const box = h('section', { class: 'panel welcome' },
+    h('h3', {}, '🎮 ゲームの投稿は3ステップ'),
+    h('ol', { class: 'steps' },
+      h('li', {}, h('b', {}, '登録する'), ' ユーザー名とパスワードだけ。メールは不要です。'),
+      h('li', {}, h('b', {}, 'Claudeにゲームを作ってもらう'), ' ', h('a', { href: '#/guide' }, 'ガイド'), ' の文章をコピーして貼ると、このサイト向けに作ってくれます。'),
+      h('li', {}, h('b', {}, '貼り付けて投稿'), ' できたコードを「＋投稿」の画面に貼るだけ!')),
+    h('div', { class: 'row wrap' },
+      h('a', { class: 'btn primary', href: state.me ? '#/post' : '#/login?tab=signup&next=' + encodeURIComponent('#/post') }, state.me ? '＋ ゲームを投稿する' : '登録してはじめる'),
+      h('a', { class: 'btn', href: '#/guide' }, '📘 ガイドを見る'),
+      h('button', { class: 'btn ghost', type: 'button', onClick: () => { try { localStorage.setItem('gh_welcome_off', '1'); } catch { /* ignore */ } box.remove(); } }, '閉じる')));
+  return box;
+}
 
 // ---------- ホーム(ゲーム一覧) ----------
 export async function viewHome() {
@@ -118,6 +197,7 @@ export async function viewHome() {
         h('h1', {}, 'みんなのゲームで遊ぼう'),
         h('p', {}, '友達がつくったゲームが集まる場所。遊ぶだけならログインはいりません。')),
       h('a', { class: 'btn primary big', href: '#/post' }, '＋ ゲームを投稿する')),
+    welcome(),
     h('div', { class: 'filters' }, search, h('div', { class: 'chips' }, chips), genreSel, sortSel),
     count, grid);
   render();
@@ -212,12 +292,13 @@ export async function viewGame(id) {
   // --- 操作ボタン類 ---
   const actions = h('div', { class: 'row wrap' },
     likeBtn,
+    h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g) }, '🔗 共有'),
     h('a', { class: 'btn', href: '#/post?parent=' + g.id }, '🔧 改良版を投稿'),
     h('button', { class: 'btn ghost', type: 'button', onClick: () => {
       if (!state.me) return loginPrompt('通報するにはログインしてね');
       reportDialog((reason) => api.report({ gameId: g.id, gameTitle: g.title, reason }));
     } }, '🚩 通報'),
-    isOwner || isAdmin ? h('a', { class: 'btn', href: '#/edit/' + g.id }, '✏️ 編集') : null,
+    isOwner || isAdmin ? h('a', { class: 'btn', href: '#/edit/' + g.id }, '✏️ 編集・コード差し替え') : null,
     isAdmin ? h('button', { class: 'btn', type: 'button', onClick: async () => {
       try { await api.setHidden(g.id, !g.hidden); toast(g.hidden ? '表示にしました' : '非表示にしました'); location.reload(); } catch (e) { toast(e.message, 'err'); }
     } }, g.hidden ? '👁 表示にする' : '🙈 非表示にする') : null,
@@ -321,15 +402,25 @@ export async function viewEditor({ id = null, parentId = null }) {
   const code = h('textarea', { class: 'code', rows: 12, spellcheck: false, placeholder: 'ここにゲームのHTMLを貼り付け(<!doctype html> から </html> まで)' });
   const urlInput = h('input', { type: 'url', value: game && game.type === 'url' ? game.url : '', placeholder: 'https://example.com/my-game/' });
   const codeInfo = h('span', { class: 'muted' });
-  const updInfo = () => { codeInfo.textContent = code.value.length.toLocaleString() + ' / ' + LIMITS.sourceChars.toLocaleString() + ' 文字'; };
+  const checkBox = h('div', { class: 'checks' });
+  const paintChecks = () => {
+    const list = code.disabled ? [] : checkHtml(code.value, scoreSel.value);
+    checkBox.replaceChildren(...list.map((c) => h('p', { class: 'check-' + c.kind }, (c.kind === 'err' ? '⛔ ' : c.kind === 'warn' ? '⚠️ ' : '') + c.text)));
+  };
+  let checkTimer = null;
+  const updInfo = () => {
+    codeInfo.textContent = code.value.length.toLocaleString() + ' / ' + LIMITS.sourceChars.toLocaleString() + ' 文字';
+    clearTimeout(checkTimer); checkTimer = setTimeout(paintChecks, 300);
+  };
   code.addEventListener('input', updInfo);
+  scoreSel.addEventListener('change', paintChecks);
   updInfo();
 
   const fileInput = h('input', { type: 'file', accept: '.html,.htm,text/html', hidden: true, onChange: async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      code.value = await fileToText(file); updInfo();
+      code.value = stripFences(await fileToText(file)); updInfo();
       if (!title.value) title.value = file.name.replace(/\.html?$/i, '');
       toast('ファイルを読み込みました');
     } catch (err) { toast(err.message, 'err'); }
@@ -338,7 +429,7 @@ export async function viewEditor({ id = null, parentId = null }) {
 
   if (editing && game.type === 'html') {
     code.value = '読み込み中…'; code.disabled = true;
-    api.getSource(game).then((s) => { code.value = s; code.disabled = false; updInfo(); }).catch(() => { code.value = ''; code.disabled = false; toast('ゲームのコードを読み込めませんでした', 'err'); });
+    api.getSource(game).then((s) => { code.value = s; code.disabled = false; updInfo(); paintChecks(); }).catch(() => { code.value = ''; code.disabled = false; toast('ゲームのコードを読み込めませんでした', 'err'); });
   }
 
   // モード切り替え
@@ -346,7 +437,8 @@ export async function viewEditor({ id = null, parentId = null }) {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', type: 'button', onClick: () => fileInput.click() }, '📁 HTMLファイルを選ぶ'),
       h('span', { class: 'muted' }, 'または下に貼り付け')),
-    fileInput, code, codeInfo);
+    editing ? h('p', { class: 'muted' }, 'ゲームのコードを差し替えるには、下のコードを全部消して新しいコードを貼る(またはファイルを選ぶ)→「更新する」を押します。') : null,
+    fileInput, code, codeInfo, checkBox);
   const urlBox = h('div', { class: 'stack' },
     urlInput,
     h('p', { class: 'muted' }, 'https:// から始まるURLだけ登録できます。ゲームのページが「ほかのサイトの中に表示すること」を禁止していると、表示されず別タブで開く形になります。'));
@@ -382,7 +474,7 @@ export async function viewEditor({ id = null, parentId = null }) {
     try {
       if (f.mode === 'html') {
         if (!code.value.trim()) throw new Error('先にゲームのHTMLを入れてね');
-        previewPlayer = createPlayer({ type: 'html' }, code.value, { onSnap: async (data) => {
+        previewPlayer = createPlayer({ type: 'html' }, stripFences(code.value), { onSnap: async (data) => {
           clearTimeout(snapTimer);
           if (!data) { toast('この画面は自動で撮れませんでした。画像をアップロードしてね', 'err'); return; }
           f.thumb = await normalizeThumb(data); paintThumb(); toast('サムネイルにしました', 'ok');
@@ -435,7 +527,7 @@ export async function viewEditor({ id = null, parentId = null }) {
     };
     let source = null;
     if (f.mode === 'html') {
-      source = code.value;
+      source = stripFences(code.value);
       if (!source.trim()) return toast('ゲームのHTMLを入れてね', 'err');
       if (source.length > LIMITS.sourceChars) return toast('ゲームが大きすぎます(200万文字まで)', 'err');
     } else {
@@ -634,14 +726,17 @@ export async function viewAdmin() {
 const CLAUDE_PROMPT = `このゲームを、ゲーム投稿サイトに載せられる形に整えてください。
 
 条件:
-1. HTMLファイル1つで完結させる(CSSとJavaScriptも同じファイルの中に書く。画像ファイルは使わず、必要なら canvas で描く)
-2. iPad・スマホのタッチ操作と、PCのキーボード/マウス操作の両方で遊べる
-3. 画面サイズに合わせて自動で大きさが変わる(window.innerWidth / innerHeight を使う)
-4. アニメーションのループは requestAnimationFrame を使う
-5. ゲームオーバーやクリアのときに、点数を GameHub.submitScore(点数) で送る(GameHub が無い環境でも動くよう if (window.GameHub) で囲む)
-6. localStorage を使う場合は try/catch で囲む
+1. HTMLファイル1つで完結させる(CSSとJavaScriptも同じファイルの中に書く。外部の画像・音声ファイルは使わず、絵は canvas・絵文字・SVG で、音は WebAudio で作る)
+2. <head> に <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"> を入れる
+3. iPad・スマホのタッチ操作(タップ・スワイプ・ドラッグ)と、PCのキーボード/マウス操作の両方で遊べる。タッチで画面がスクロールしたり拡大したりしないよう touch-action: none を指定する
+4. 画面サイズに合わせて自動で大きさが変わる(window.innerWidth / innerHeight を使い、リサイズにも対応する)
+5. アニメーションのループは requestAnimationFrame を使う
+6. ゲームオーバーやクリアのときに、点数を GameHub.submitScore(点数) で送る(GameHub が無い環境でも動くよう if (window.GameHub) で囲む)
+7. localStorage や alert は使わない(使うなら try/catch で囲む)。ゲームのデータは保存されない前提で作る
+8. 最初の画面に「タップでスタート」などの開始ボタンを置き、遊び方を1〜2行で表示する
+9. 外部ライブラリが必要なら、https://cdnjs.cloudflare.com の決まったバージョンのURLから読み込む
 
-整えたHTML全体を1つのコードブロックで出力してください。`;
+整えたHTML全体を、説明を付けずに1つのコードブロックで出力してください。`;
 
 export async function viewGuide() {
   const copyBtn = h('button', { class: 'btn primary', type: 'button', onClick: async () => { toast((await copyText(CLAUDE_PROMPT)) ? 'コピーしました' : 'コピーできませんでした', 'ok'); } }, '📋 コピーする');
