@@ -1,0 +1,672 @@
+// すべての画面(一覧・ゲーム・投稿・ログイン・プロフィール・管理・ガイド)
+import { api, isDemo } from './api.js';
+import { state, go, loginUrl } from './state.js';
+import { createPlayer } from './sandbox.js';
+import {
+  h, GENRES, DEVICES, AVATARS, LIMITS, validUsername, fmtDate, toast, copyText, fileToText,
+  imageFileToThumb, normalizeThumb, defaultThumb,
+} from './util.js';
+
+// ---------- 共通パーツ ----------
+const deviceLabel = (id) => (DEVICES.find((d) => d.id === id) || {}).label || id;
+const thumbCache = new Map();
+function safeThumb(g) {
+  if (typeof g.thumb === 'string' && g.thumb.startsWith('data:image/')) return g.thumb;
+  if (!thumbCache.has(g.title)) thumbCache.set(g.title, defaultThumb(g.title));
+  return thumbCache.get(g.title);
+}
+const avatar = (emoji, cls = '') => h('span', { class: 'avatar ' + cls }, emoji || '🎮');
+const loginPrompt = (msg) => {
+  toast(msg || 'ログインが必要です');
+  go(loginUrl());
+};
+
+function modal({ title, body, buttons }) {
+  const overlay = h('div', { class: 'modal-overlay' });
+  const close = () => overlay.remove();
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+    h('h3', {}, title), body,
+    h('div', { class: 'row end' }, buttons.map((b) => h('button', {
+      class: 'btn ' + (b.kind || ''), type: 'button', onClick: () => b.onClick ? b.onClick(close) : close(),
+    }, b.label))));
+  overlay.append(box);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  document.body.append(overlay);
+  return close;
+}
+
+function reportDialog(onSubmit) {
+  const sel = h('select', {}, ['不適切な内容', '危険・あやしい(個人情報を聞かれる等)', '著作権・パクリ', 'その他'].map((x) => h('option', { value: x }, x)));
+  const detail = h('textarea', { rows: 3, maxLength: 200, placeholder: 'くわしく(なくてもOK)' });
+  modal({
+    title: '通報する',
+    body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, '管理者が確認します。'), sel, detail),
+    buttons: [
+      { label: 'やめる' },
+      { label: '通報する', kind: 'danger', onClick: async (close) => {
+        try { await onSubmit(sel.value + (detail.value.trim() ? ': ' + detail.value.trim() : '')); toast('通報しました。ありがとう!'); close(); }
+        catch (e) { toast(e.message, 'err'); }
+      } },
+    ],
+  });
+}
+
+function gameCard(g, { showHidden = false } = {}) {
+  return h('a', { class: 'card', href: '#/game/' + g.id },
+    h('div', { class: 'thumb' },
+      h('img', { src: safeThumb(g), alt: '', loading: 'lazy' }),
+      g.hidden && showHidden ? h('span', { class: 'badge warn corner' }, '非表示中') : null),
+    h('div', { class: 'card-body' },
+      h('h3', { class: 'card-title' }, g.title),
+      h('div', { class: 'card-meta' },
+        h('span', { class: 'by' }, avatar(g.authorAvatar, 'sm'), g.authorName),
+        h('span', { class: 'likes' }, '♥ ' + (g.likeCount || 0))),
+      h('div', { class: 'badges' },
+        g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
+        (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
+}
+
+const empty = (text, ...extra) => h('div', { class: 'empty' }, h('p', {}, text), ...extra);
+
+// ---------- ホーム(ゲーム一覧) ----------
+export async function viewHome() {
+  const all = await api.listGames();
+  const isAdmin = !!(state.me && state.me.isAdmin);
+  const games = isAdmin ? all : all.filter((g) => !g.hidden);
+
+  let q = '', genre = '', sort = 'new';
+  const devs = new Set();
+  const grid = h('div', { class: 'grid' });
+  const count = h('span', { class: 'muted' });
+
+  const render = () => {
+    let list = games.filter((g) => {
+      if (q) {
+        const hay = (g.title + ' ' + (g.description || '') + ' ' + g.authorName).toLowerCase();
+        if (!hay.includes(q.toLowerCase())) return false;
+      }
+      if (genre && g.genre !== genre) return false;
+      for (const d of devs) if (!(g.devices || []).includes(d)) return false;
+      return true;
+    });
+    list = list.slice().sort((a, b) => (sort === 'pop' ? (b.likeCount || 0) - (a.likeCount || 0) || b.createdAt - a.createdAt : b.createdAt - a.createdAt));
+    grid.replaceChildren(...list.map((g) => gameCard(g, { showHidden: true })));
+    count.textContent = list.length + '本のゲーム';
+    if (!list.length) {
+      grid.replaceChildren(empty(games.length ? '条件に合うゲームがありません' : 'まだゲームがありません。最初の1本を投稿してみよう!',
+        h('a', { class: 'btn primary', href: '#/post' }, 'ゲームを投稿する')));
+    }
+  };
+
+  const search = h('input', { type: 'search', placeholder: 'ゲームを探す…', onInput: (e) => { q = e.target.value.trim(); render(); } });
+  const genreSel = h('select', { onChange: (e) => { genre = e.target.value; render(); } },
+    h('option', { value: '' }, 'ジャンル: すべて'), GENRES.map((x) => h('option', { value: x }, x)));
+  const sortSel = h('select', { onChange: (e) => { sort = e.target.value; render(); } },
+    h('option', { value: 'new' }, '新着順'), h('option', { value: 'pop' }, '人気順(いいね)'));
+  const chips = DEVICES.map((d) => {
+    const b = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onClick: () => {
+      if (devs.has(d.id)) devs.delete(d.id); else devs.add(d.id);
+      b.classList.toggle('on', devs.has(d.id)); b.setAttribute('aria-pressed', devs.has(d.id));
+      render();
+    } }, d.label + 'で遊べる');
+    return b;
+  });
+
+  const el = h('div', { class: 'page' },
+    h('section', { class: 'hero' },
+      h('div', {},
+        h('h1', {}, 'みんなのゲームで遊ぼう'),
+        h('p', {}, '友達がつくったゲームが集まる場所。遊ぶだけならログインはいりません。')),
+      h('a', { class: 'btn primary big', href: '#/post' }, '＋ ゲームを投稿する')),
+    h('div', { class: 'filters' }, search, h('div', { class: 'chips' }, chips), genreSel, sortSel),
+    count, grid);
+  render();
+  return { el, title: '' };
+}
+
+// ---------- ゲーム詳細 ----------
+export async function viewGame(id) {
+  const g = await api.getGame(id);
+  const me = state.me;
+  const canSee = g && (!g.hidden || (me && (me.isAdmin || me.uid === g.authorUid)));
+  if (!canSee) return { el: h('div', { class: 'page' }, empty('ゲームが見つかりませんでした', h('a', { class: 'btn', href: '#/' }, 'ホームへ'))) };
+
+  const isOwner = !!(me && me.uid === g.authorUid);
+  const isAdmin = !!(me && me.isAdmin);
+  let player = null;
+
+  // --- プレイヤー ---
+  const stage = h('div', { class: 'stage' });
+  const bar = h('div', { class: 'player-bar' });
+  const playBtn = h('button', { class: 'play-overlay', type: 'button', 'aria-label': 'あそぶ' },
+    h('img', { src: safeThumb(g), alt: '' }), h('span', { class: 'play-circle' }, '▶'), h('span', { class: 'play-text' }, 'あそぶ'));
+  stage.append(playBtn);
+
+  const scoreMode = g.scoreMode || 'none';
+  const ranking = h('div', { class: 'panel' });
+  const renderRanking = async () => {
+    if (scoreMode === 'none') return;
+    const [top, mine] = await Promise.all([api.topScores(g.id, scoreMode), api.myBestScore(g.id)]);
+    ranking.replaceChildren(
+      h('h3', {}, '🏆 ランキング ', h('small', { class: 'muted' }, scoreMode === 'low' ? '(小さいほど上位)' : '(大きいほど上位)')),
+      top.length
+        ? h('ol', { class: 'rank' }, top.map((s, i) => h('li', {},
+          h('span', { class: 'rk' }, i + 1), avatar(s.avatar, 'sm'), h('span', { class: 'nm' }, s.name), h('span', { class: 'sc' }, String(s.score)))))
+        : h('p', { class: 'muted' }, 'まだ記録がありません。いちばん乗りを目指そう!'),
+      mine != null ? h('p', { class: 'muted' }, 'あなたのベスト: ' + mine) : null);
+  };
+
+  let warned = false;
+  const onScore = async (score) => {
+    if (scoreMode === 'none') return;
+    if (!state.me) {
+      if (!warned) { warned = true; toast('ログインするとスコアがランキングに載るよ'); }
+      return;
+    }
+    try {
+      const better = await api.submitScore(g.id, score, scoreMode);
+      if (better) { toast(`ハイスコア更新! ${score}`, 'ok'); renderRanking(); }
+    } catch (e) { toast(e.message, 'err'); }
+  };
+
+  const start = async () => {
+    playBtn.disabled = true;
+    playBtn.classList.add('busy');
+    try {
+      let src = '';
+      if (g.type === 'html') src = await api.getSource(g);
+      else if (!/^https:\/\//i.test(g.url || '')) throw new Error('このゲームのURLは安全ではないので開けません');
+      player = createPlayer(g, src, { onScore });
+      stage.replaceChildren(player.el);
+      let paused = false;
+      const pauseBtn = h('button', { class: 'btn', type: 'button', onClick: () => {
+        paused = !paused; if (paused) player.pause(); else player.resume();
+        pauseBtn.textContent = paused ? '▶ さいかい' : '⏸ 一時停止';
+      } }, '⏸ 一時停止');
+      bar.replaceChildren(
+        player.supportsPause ? pauseBtn : null,
+        h('button', { class: 'btn', type: 'button', onClick: () => player.toggleFullscreen() }, '⛶ 全画面'),
+        h('button', { class: 'btn', type: 'button', onClick: () => { paused = false; pauseBtn.textContent = '⏸ 一時停止'; player.reload(); } }, '↻ はじめから'),
+        g.type === 'url' ? h('a', { class: 'btn', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, '↗ 別のタブで開く') : null);
+    } catch (e) {
+      playBtn.disabled = false; playBtn.classList.remove('busy');
+      toast(e.message, 'err');
+    }
+  };
+  playBtn.addEventListener('click', start);
+
+  // --- いいね ---
+  let likeCount = g.likeCount || 0, liked = false;
+  const likeBtn = h('button', { class: 'btn like', type: 'button' });
+  const paintLike = () => { likeBtn.textContent = (liked ? '♥ ' : '♡ ') + likeCount; likeBtn.classList.toggle('on', liked); };
+  paintLike();
+  api.hasLiked(g.id).then((v) => { liked = v; paintLike(); }).catch(() => {});
+  likeBtn.addEventListener('click', async () => {
+    if (!state.me) return loginPrompt('いいねするにはログインしてね');
+    likeBtn.disabled = true;
+    try { const r = await api.toggleLike(g.id); liked = r.liked; likeCount = r.count; paintLike(); }
+    catch (e) { toast(e.message, 'err'); }
+    likeBtn.disabled = false;
+  });
+
+  // --- 操作ボタン類 ---
+  const actions = h('div', { class: 'row wrap' },
+    likeBtn,
+    h('a', { class: 'btn', href: '#/post?parent=' + g.id }, '🔧 改良版を投稿'),
+    h('button', { class: 'btn ghost', type: 'button', onClick: () => {
+      if (!state.me) return loginPrompt('通報するにはログインしてね');
+      reportDialog((reason) => api.report({ gameId: g.id, gameTitle: g.title, reason }));
+    } }, '🚩 通報'),
+    isOwner || isAdmin ? h('a', { class: 'btn', href: '#/edit/' + g.id }, '✏️ 編集') : null,
+    isAdmin ? h('button', { class: 'btn', type: 'button', onClick: async () => {
+      try { await api.setHidden(g.id, !g.hidden); toast(g.hidden ? '表示にしました' : '非表示にしました'); location.reload(); } catch (e) { toast(e.message, 'err'); }
+    } }, g.hidden ? '👁 表示にする' : '🙈 非表示にする') : null,
+    isOwner || isAdmin ? h('button', { class: 'btn danger', type: 'button', onClick: async () => {
+      if (!confirm('このゲームを削除します。元に戻せません。よろしいですか?')) return;
+      try { await api.deleteGame(g.id); toast('削除しました'); go('#/'); } catch (e) { toast(e.message, 'err'); }
+    } }, '🗑 削除') : null);
+
+  // --- コメント ---
+  const commentList = h('div', { class: 'comments' });
+  const loadComments = async () => {
+    const list = await api.listComments(g.id);
+    commentList.replaceChildren(...(list.length ? list.map((c) => {
+      const canDel = state.me && (state.me.uid === c.uid || state.me.isAdmin || state.me.uid === g.authorUid);
+      return h('div', { class: 'comment' },
+        avatar(c.avatar),
+        h('div', { class: 'cbody' },
+          h('div', { class: 'chead' }, h('b', {}, c.name), h('span', { class: 'muted' }, ' ' + fmtDate(c.createdAt))),
+          h('p', {}, c.text),
+          h('div', { class: 'row small' },
+            canDel ? h('button', { class: 'link', type: 'button', onClick: async () => {
+              if (!confirm('このコメントを削除しますか?')) return;
+              try { await api.deleteComment(g.id, c.id); loadComments(); } catch (e) { toast(e.message, 'err'); }
+            } }, '削除') : null,
+            state.me && state.me.uid !== c.uid ? h('button', { class: 'link', type: 'button', onClick: () => reportDialog((reason) =>
+              api.report({ gameId: g.id, gameTitle: g.title, commentId: c.id, commentText: c.text.slice(0, 100), reason })) }, '通報') : null)));
+    }) : [h('p', { class: 'muted' }, 'まだコメントがありません。感想を書いてみよう!')]));
+  };
+  const ta = h('textarea', { rows: 2, maxLength: LIMITS.comment, placeholder: '感想やアドバイスを書こう(' + LIMITS.comment + '文字まで)' });
+  const sendBtn = h('button', { class: 'btn primary', type: 'button', onClick: async () => {
+    const text = ta.value.trim();
+    if (!text) return;
+    sendBtn.disabled = true;
+    try { await api.addComment(g.id, text); ta.value = ''; await loadComments(); } catch (e) { toast(e.message, 'err'); }
+    sendBtn.disabled = false;
+  } }, 'コメントする');
+  const commentForm = state.me
+    ? h('div', { class: 'stack' }, ta, h('div', { class: 'row end' }, sendBtn))
+    : h('p', { class: 'muted' }, h('a', { href: loginUrl('#/game/' + g.id) }, 'ログイン'), 'するとコメントできます');
+
+  // --- 親/派生 ---
+  const related = h('div');
+  if (g.parentId) {
+    related.append(h('p', { class: 'muted' }, '🔧 このゲームは ', h('a', { href: '#/game/' + g.parentId }, g.parentTitle || '元のゲーム'), ' の改良版です'));
+  }
+  api.listDerived(g.id).then((list) => {
+    const vis = list.filter((x) => !x.hidden);
+    if (vis.length) related.append(h('div', { class: 'panel' }, h('h3', {}, '🔧 このゲームの改良版・派生版'), h('div', { class: 'grid small' }, vis.map((x) => gameCard(x)))));
+  }).catch(() => {});
+
+  const el = h('div', { class: 'page game-page' },
+    h('div', { class: 'player-col' }, stage, bar),
+    h('div', { class: 'info-col' },
+      h('h1', {}, g.title),
+      g.hidden ? h('p', { class: 'badge warn' }, '非表示中(あなたと管理者だけに見えています)') : null,
+      h('a', { class: 'author', href: '#/user/' + g.authorUid }, avatar(g.authorAvatar), h('span', {}, g.authorName), h('span', { class: 'muted' }, ' ・ ' + fmtDate(g.createdAt))),
+      h('div', { class: 'badges' },
+        g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
+        (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d) + 'OK'))),
+      g.description ? h('p', { class: 'desc' }, g.description) : null,
+      g.controls ? h('div', { class: 'panel' }, h('h3', {}, '🕹 あそびかた'), h('p', {}, g.controls)) : null,
+      related,
+      actions),
+    scoreMode !== 'none' ? ranking : null,
+    h('section', { class: 'panel comments-panel' }, h('h3', {}, '💬 コメント'), commentList, commentForm));
+
+  loadComments().catch(() => {});
+  renderRanking().catch(() => {});
+  return { el, title: g.title, cleanup: () => { if (player) player.destroy(); } };
+}
+
+// ---------- 投稿 / 編集 ----------
+export async function viewEditor({ id = null, parentId = null }) {
+  let game = null, parent = null;
+  if (id) {
+    game = await api.getGame(id);
+    if (!game) return { el: h('div', { class: 'page' }, empty('ゲームが見つかりません')) };
+    if (!(state.me.uid === game.authorUid || state.me.isAdmin)) return { el: h('div', { class: 'page' }, empty('編集できるのは投稿した人だけです')) };
+  } else if (parentId) {
+    parent = await api.getGame(parentId);
+  }
+  const editing = !!game;
+
+  const f = {
+    mode: game ? game.type : 'html',
+    thumb: game ? game.thumb || '' : '', // 空 = おまかせ画像(自動)
+    seed: 0, // おまかせ画像のデザイン番号(「別のデザイン」で増える)
+    devices: new Set(game ? game.devices || [] : ['ipad', 'phone', 'pc']),
+  };
+  let previewPlayer = null;
+
+  // 入力欄
+  const title = h('input', { type: 'text', maxLength: LIMITS.title, value: game ? game.title : parent ? parent.title + '(改良版)' : '', placeholder: 'ゲームの名前' });
+  const desc = h('textarea', { rows: 4, maxLength: LIMITS.description, placeholder: 'どんなゲーム? 見どころや作った工夫を書こう' }, game ? game.description : '');
+  const controls = h('input', { type: 'text', maxLength: LIMITS.controls, value: game ? game.controls || '' : '', placeholder: '例: 画面をタップでジャンプ / PCは矢印キーで移動' });
+  const genre = h('select', {}, h('option', { value: '' }, '選ばない'), GENRES.map((x) => h('option', { value: x, selected: game && game.genre === x }, x)));
+  const scoreSel = h('select', {},
+    h('option', { value: 'none' }, 'ランキングなし'),
+    h('option', { value: 'high', selected: game && game.scoreMode === 'high' }, '点数が高いほど上位'),
+    h('option', { value: 'low', selected: game && game.scoreMode === 'low' }, '数字が小さいほど上位(タイムなど)'));
+  const code = h('textarea', { class: 'code', rows: 12, spellcheck: false, placeholder: 'ここにゲームのHTMLを貼り付け(<!doctype html> から </html> まで)' });
+  const urlInput = h('input', { type: 'url', value: game && game.type === 'url' ? game.url : '', placeholder: 'https://example.com/my-game/' });
+  const codeInfo = h('span', { class: 'muted' });
+  const updInfo = () => { codeInfo.textContent = code.value.length.toLocaleString() + ' / ' + LIMITS.sourceChars.toLocaleString() + ' 文字'; };
+  code.addEventListener('input', updInfo);
+  updInfo();
+
+  const fileInput = h('input', { type: 'file', accept: '.html,.htm,text/html', hidden: true, onChange: async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      code.value = await fileToText(file); updInfo();
+      if (!title.value) title.value = file.name.replace(/\.html?$/i, '');
+      toast('ファイルを読み込みました');
+    } catch (err) { toast(err.message, 'err'); }
+    e.target.value = '';
+  } });
+
+  if (editing && game.type === 'html') {
+    code.value = '読み込み中…'; code.disabled = true;
+    api.getSource(game).then((s) => { code.value = s; code.disabled = false; updInfo(); }).catch(() => { code.value = ''; code.disabled = false; toast('ゲームのコードを読み込めませんでした', 'err'); });
+  }
+
+  // モード切り替え
+  const htmlBox = h('div', { class: 'stack' },
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn', type: 'button', onClick: () => fileInput.click() }, '📁 HTMLファイルを選ぶ'),
+      h('span', { class: 'muted' }, 'または下に貼り付け')),
+    fileInput, code, codeInfo);
+  const urlBox = h('div', { class: 'stack' },
+    urlInput,
+    h('p', { class: 'muted' }, 'https:// から始まるURLだけ登録できます。ゲームのページが「ほかのサイトの中に表示すること」を禁止していると、表示されず別タブで開く形になります。'));
+  const tabHtml = h('button', { class: 'tab', type: 'button', onClick: () => setMode('html') }, '📄 コードを貼る/ファイルを選ぶ');
+  const tabUrl = h('button', { class: 'tab', type: 'button', onClick: () => setMode('url') }, '🔗 URLで登録');
+  const modeBody = h('div');
+  const setMode = (m) => {
+    f.mode = m;
+    tabHtml.classList.toggle('on', m === 'html'); tabUrl.classList.toggle('on', m === 'url');
+    modeBody.replaceChildren(m === 'html' ? htmlBox : urlBox);
+    stopPreview();
+    previewBtnRow.hidden = false;
+  };
+
+  // プレビュー + サムネ撮影
+  const previewBox = h('div', { class: 'preview-box' });
+  const previewBtnRow = h('div', { class: 'row wrap' });
+  const thumbImg = h('img', { class: 'thumb-preview', alt: 'サムネイル' });
+  const thumbState = h('p', { class: 'muted' });
+  const resetBtn = h('button', { class: 'btn ghost', type: 'button', onClick: () => { f.thumb = ''; paintThumb(); } }, '↩ おまかせ画像にもどす');
+  const shuffleBtn = h('button', { class: 'btn', type: 'button', onClick: () => { f.thumb = ''; f.seed += 1; paintThumb(); } }, '🎲 別のデザイン');
+  function paintThumb() {
+    thumbImg.src = f.thumb || defaultThumb(title.value.trim() || 'G', f.seed);
+    resetBtn.disabled = !f.thumb; // いまがおまかせ画像なら、押しても変わらないので押せなくする
+    thumbState.textContent = f.thumb
+      ? '選んだ画像を使います。'
+      : 'おまかせ画像です(ゲーム名から自動で作ります)。「別のデザイン」で作りなおせます。';
+  }
+  const stopPreview = () => { if (previewPlayer) { previewPlayer.destroy(); previewPlayer = null; } previewBox.replaceChildren(); };
+
+  const startPreview = () => {
+    stopPreview();
+    try {
+      if (f.mode === 'html') {
+        if (!code.value.trim()) throw new Error('先にゲームのHTMLを入れてね');
+        previewPlayer = createPlayer({ type: 'html' }, code.value, { onSnap: async (data) => {
+          clearTimeout(snapTimer);
+          if (!data) { toast('この画面は自動で撮れませんでした。画像をアップロードしてね', 'err'); return; }
+          f.thumb = await normalizeThumb(data); paintThumb(); toast('サムネイルにしました', 'ok');
+        } });
+      } else {
+        const u = urlInput.value.trim();
+        if (!/^https:\/\//i.test(u)) throw new Error('https:// から始まるURLを入れてね');
+        previewPlayer = createPlayer({ type: 'url', url: u }, '', {});
+      }
+      previewBox.replaceChildren(previewPlayer.el);
+      previewBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  let snapTimer = null;
+  const snapBtn = h('button', { class: 'btn', type: 'button', onClick: () => {
+    if (!previewPlayer || !previewPlayer.supportsSnap) { toast('先に「プレビューで試す」を押して、ゲームを好きな場面にしてね'); return; }
+    previewPlayer.resume();
+    previewPlayer.snap();
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => toast('自動では撮れませんでした。画像をアップロードしてね', 'err'), 2500);
+  } }, '📸 いまの画面をサムネイルにする');
+  previewBtnRow.append(
+    h('button', { class: 'btn', type: 'button', onClick: startPreview }, '▶ プレビューで試す'),
+    h('button', { class: 'btn', type: 'button', onClick: stopPreview }, '■ とめる'));
+
+  const thumbFile = h('input', { type: 'file', accept: 'image/*', hidden: true, onChange: async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { f.thumb = await imageFileToThumb(file); paintThumb(); } catch (err) { toast(err.message, 'err'); }
+    e.target.value = '';
+  } });
+  title.addEventListener('input', () => { if (!f.thumb) paintThumb(); });
+
+  // 対応端末
+  const devBoxes = DEVICES.map((d) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: f.devices.has(d.id), onChange: (e) => { if (e.target.checked) f.devices.add(d.id); else f.devices.delete(d.id); } }), d.label));
+
+  // 送信
+  const submit = h('button', { class: 'btn primary big', type: 'submit' }, editing ? '更新する' : '投稿する');
+  const form = h('form', { class: 'stack form', onSubmit: async (e) => {
+    e.preventDefault();
+    const t = title.value.trim();
+    if (!t) return toast('ゲームの名前を入れてね', 'err');
+    const meta = {
+      title: t, description: desc.value.trim(), type: f.mode, url: '', devices: [...f.devices], genre: genre.value,
+      controls: controls.value.trim(), scoreMode: scoreSel.value,
+      thumb: f.thumb || defaultThumb(t, f.seed),
+      parentId: game ? game.parentId || '' : parent ? parent.id : '',
+      parentTitle: game ? game.parentTitle || '' : parent ? parent.title : '',
+    };
+    let source = null;
+    if (f.mode === 'html') {
+      source = code.value;
+      if (!source.trim()) return toast('ゲームのHTMLを入れてね', 'err');
+      if (source.length > LIMITS.sourceChars) return toast('ゲームが大きすぎます(200万文字まで)', 'err');
+    } else {
+      const u = urlInput.value.trim();
+      if (!/^https:\/\//i.test(u)) return toast('URLは https:// から始まる必要があります', 'err');
+      meta.url = u;
+    }
+    submit.disabled = true; submit.textContent = '保存中…';
+    try {
+      if (editing) { await api.updateGame(game.id, meta, source); toast('更新しました', 'ok'); go('#/game/' + game.id); }
+      else { const nid = await api.createGame(meta, source); toast('投稿しました!', 'ok'); go('#/game/' + nid); }
+    } catch (err) {
+      toast(err.message, 'err');
+      submit.disabled = false; submit.textContent = editing ? '更新する' : '投稿する';
+    }
+  } },
+    parent ? h('p', { class: 'badge' }, '🔧 「' + parent.title + '」の改良版として投稿します') : null,
+    h('section', { class: 'panel stack' },
+      h('h3', {}, '① ゲームを入れる'),
+      h('div', { class: 'tabs' }, tabHtml, tabUrl), modeBody,
+      h('div', { class: 'stack' }, previewBtnRow, previewBox)),
+    h('section', { class: 'panel stack' },
+      h('h3', {}, '② ゲームの紹介'),
+      h('label', {}, '名前', title),
+      h('label', {}, '説明', desc),
+      h('label', {}, 'あそびかた(操作方法)', controls),
+      h('div', { class: 'two' }, h('label', {}, 'ジャンル', genre), h('label', {}, 'ハイスコア', scoreSel)),
+      h('div', {}, h('div', { class: 'lbl' }, 'どの端末で遊べる?'), h('div', { class: 'row wrap' }, devBoxes))),
+    h('section', { class: 'panel stack' },
+      h('h3', {}, '③ サムネイル(一覧に出る画像)'),
+      thumbImg,
+      thumbState,
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn', type: 'button', onClick: () => thumbFile.click() }, '🖼 画像を選ぶ'),
+        snapBtn, shuffleBtn, resetBtn),
+      thumbFile),
+    h('div', { class: 'row end' }, submit));
+
+  setMode(f.mode);
+  paintThumb();
+
+  const el = h('div', { class: 'page narrow' }, h('h1', {}, editing ? 'ゲームを編集' : 'ゲームを投稿'), form,
+    editing ? h('div', { class: 'panel danger-zone' }, h('button', { class: 'btn danger', type: 'button', onClick: async () => {
+      if (!confirm('このゲームを削除します。元に戻せません。よろしいですか?')) return;
+      try { await api.deleteGame(game.id); toast('削除しました'); go('#/'); } catch (e) { toast(e.message, 'err'); }
+    } }, '🗑 このゲームを削除')) : null);
+  return { el, title: editing ? '編集' : '投稿', cleanup: stopPreview };
+}
+
+// ---------- ログイン / 新規登録 ----------
+export async function viewLogin(params) {
+  const next = params.get('next') || '#/';
+  let mode = params.get('tab') === 'signup' ? 'signup' : 'login';
+  const user = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: false, maxLength: 16, placeholder: 'ユーザー名(半角英数字)' });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'パスワード(6文字以上)' });
+  const pw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'パスワードをもう一度' });
+  const pw2Label = h('label', {}, 'パスワード(確認)', pw2);
+  const hint = h('p', { class: 'muted' });
+  const submit = h('button', { class: 'btn primary big', type: 'submit' });
+  const tabL = h('button', { class: 'tab', type: 'button', onClick: () => set('login') }, 'ログイン');
+  const tabS = h('button', { class: 'tab', type: 'button', onClick: () => set('signup') }, '新規登録');
+  const set = (m) => {
+    mode = m;
+    tabL.classList.toggle('on', m === 'login'); tabS.classList.toggle('on', m === 'signup');
+    pw2Label.hidden = m === 'login';
+    pw.autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    submit.textContent = m === 'login' ? 'ログイン' : '登録してはじめる';
+    hint.textContent = m === 'login'
+      ? 'パスワードを忘れたときは、サイトの管理者に連絡してね(新しいパスワードを作ってもらえます)。'
+      : 'メールアドレスは不要です。ユーザー名とパスワードを忘れないようにメモしておこう。ユーザー名はあとから変えられません。';
+  };
+  const form = h('form', { class: 'stack form', onSubmit: async (e) => {
+    e.preventDefault();
+    const u = user.value.trim().toLowerCase();
+    if (!validUsername(u)) return toast('ユーザー名は半角の英数字と _ で3〜16文字にしてね', 'err');
+    if (mode === 'signup' && pw.value !== pw2.value) return toast('確認用のパスワードが合っていません', 'err');
+    submit.disabled = true;
+    try {
+      if (mode === 'login') await api.signIn(u, pw.value); else await api.signUp(u, pw.value);
+      toast(mode === 'login' ? 'おかえりなさい!' : 'ようこそ!', 'ok');
+      go(next.startsWith('#') ? next : '#/');
+    } catch (err) { toast(err.message, 'err'); submit.disabled = false; }
+  } }, h('div', { class: 'tabs' }, tabL, tabS), h('label', {}, 'ユーザー名', user), h('label', {}, 'パスワード', pw), pw2Label, submit, hint);
+  set(mode);
+  return { el: h('div', { class: 'page narrow' }, h('h1', {}, 'ログイン'), h('div', { class: 'panel' }, form),
+    isDemo ? h('p', { class: 'muted' }, 'デモモード: 最初に登録した人が管理者になります。') : null), title: 'ログイン' };
+}
+
+// ---------- プロフィール ----------
+export async function viewUser(uid) {
+  const [p, games] = await Promise.all([api.getProfile(uid), api.listUserGames(uid)]);
+  if (!p) return { el: h('div', { class: 'page' }, empty('ユーザーが見つかりません')) };
+  const mine = state.me && state.me.uid === uid;
+  const vis = games.filter((g) => !g.hidden || mine || (state.me && state.me.isAdmin));
+  const likes = vis.reduce((n, g) => n + (g.likeCount || 0), 0);
+  return { title: p.displayName, el: h('div', { class: 'page' },
+    h('section', { class: 'profile' },
+      avatar(p.avatar, 'xl'),
+      h('div', {},
+        h('h1', {}, p.displayName),
+        h('p', { class: 'muted' }, '@' + p.username + ' ・ 投稿 ' + vis.length + '本 ・ もらったいいね ♥' + likes),
+        p.bio ? h('p', {}, p.bio) : null,
+        mine ? h('a', { class: 'btn', href: '#/settings' }, 'プロフィールを編集') : null)),
+    h('div', { class: 'grid' }, vis.length ? vis.map((g) => gameCard(g, { showHidden: true })) : [empty('まだ投稿がありません')])) };
+}
+
+// ---------- 設定 ----------
+export async function viewSettings() {
+  const me = state.me;
+  let av = me.avatar;
+  const name = h('input', { type: 'text', maxLength: LIMITS.displayName, value: me.displayName });
+  const bio = h('textarea', { rows: 3, maxLength: LIMITS.bio, placeholder: 'ひとこと自己紹介' }, me.bio || '');
+  const big = avatar(av, 'xl');
+  const picks = AVATARS.map((a) => h('button', { type: 'button', class: 'avatar-pick' + (a === av ? ' on' : ''), onClick: (e) => {
+    av = a; big.textContent = a;
+    picks.forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on');
+  } }, a));
+  const profileForm = h('form', { class: 'stack form', onSubmit: async (e) => {
+    e.preventDefault();
+    const dn = name.value.trim();
+    if (!dn) return toast('表示名を入れてね', 'err');
+    try { await api.updateProfile({ displayName: dn, bio: bio.value.trim(), avatar: av }); toast('保存しました', 'ok'); } catch (err) { toast(err.message, 'err'); }
+  } },
+    h('div', { class: 'row' }, big, h('div', { class: 'avatars' }, picks)),
+    h('label', {}, '表示名(ほかの人に見える名前)', name),
+    h('label', {}, '自己紹介', bio),
+    h('p', { class: 'muted' }, 'ログイン用のユーザー名: @' + me.username),
+    h('div', { class: 'row end' }, h('button', { class: 'btn primary', type: 'submit' }, '保存')));
+
+  const oldPw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: '今のパスワード' });
+  const newPw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: '新しいパスワード(6文字以上)' });
+  const pwForm = h('form', { class: 'stack form', onSubmit: async (e) => {
+    e.preventDefault();
+    try { await api.changePassword(oldPw.value, newPw.value); toast('パスワードを変えました', 'ok'); oldPw.value = ''; newPw.value = ''; } catch (err) { toast(err.message, 'err'); }
+  } }, oldPw, newPw, h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'submit' }, 'パスワードを変える')));
+
+  return { title: '設定', el: h('div', { class: 'page narrow' }, h('h1', {}, '設定'),
+    h('section', { class: 'panel' }, h('h3', {}, 'プロフィール'), profileForm),
+    h('section', { class: 'panel' }, h('h3', {}, 'パスワード'), pwForm),
+    h('div', { class: 'row' },
+      h('a', { class: 'btn', href: '#/user/' + me.uid }, '自分のページを見る'),
+      h('button', { class: 'btn ghost', type: 'button', onClick: async () => { await api.signOut(); toast('ログアウトしました'); go('#/'); } }, 'ログアウト'))) };
+}
+
+// ---------- 管理 ----------
+export async function viewAdmin() {
+  if (!state.me.isAdmin) {
+    return { title: '管理', el: h('div', { class: 'page narrow' }, h('h1', {}, '管理'),
+      h('div', { class: 'panel' }, h('p', {}, 'このページは管理者だけが使えます。'),
+        h('p', { class: 'muted' }, '管理者になるには、README の「管理者になる」の手順で、Firebase の管理画面から自分のIDを登録します。'))) };
+  }
+  const [reports, games] = await Promise.all([api.listReports(), api.listGames()]);
+  const byId = new Map(games.map((g) => [g.id, g]));
+  const reportsBox = h('div', { class: 'stack' });
+  const gamesBox = h('div', { class: 'stack' });
+
+  const renderReports = () => {
+    reportsBox.replaceChildren(...(reports.length ? reports.map((r) => {
+      const g = byId.get(r.gameId);
+      const done = async () => { await api.resolveReport(r.id); reports.splice(reports.indexOf(r), 1); renderReports(); };
+      return h('div', { class: 'panel report' },
+        h('div', {}, h('b', {}, r.commentId ? 'コメントの通報' : 'ゲームの通報'), ' ',
+          g ? h('a', { href: '#/game/' + g.id }, r.gameTitle || g.title) : h('span', { class: 'muted' }, (r.gameTitle || '') + '(削除済み)')),
+        r.commentText ? h('blockquote', {}, r.commentText) : null,
+        h('p', {}, '理由: ' + r.reason), h('p', { class: 'muted' }, r.reporterName + ' ・ ' + fmtDate(r.createdAt)),
+        h('div', { class: 'row wrap' },
+          g ? h('button', { class: 'btn', type: 'button', onClick: async () => { try { await api.setHidden(g.id, !g.hidden); g.hidden = !g.hidden; toast(g.hidden ? '非表示にしました' : '表示にしました'); renderGames(); } catch (e) { toast(e.message, 'err'); } } }, g && g.hidden ? '表示にする' : 'ゲームを非表示') : null,
+          g ? h('button', { class: 'btn danger', type: 'button', onClick: async () => {
+            if (!confirm('このゲームを削除しますか?')) return;
+            try { await api.deleteGame(g.id); byId.delete(g.id); await done(); renderGames(); toast('削除しました'); } catch (e) { toast(e.message, 'err'); }
+          } }, 'ゲームを削除') : null,
+          r.commentId && g ? h('button', { class: 'btn danger', type: 'button', onClick: async () => { try { await api.deleteComment(g.id, r.commentId); await done(); toast('コメントを削除しました'); } catch (e) { toast(e.message, 'err'); } } }, 'コメントを削除') : null,
+          h('button', { class: 'btn ghost', type: 'button', onClick: () => done().catch((e) => toast(e.message, 'err')) }, '問題なし(閉じる)')));
+    }) : [h('p', { class: 'muted' }, '通報はありません 🎉')]));
+  };
+  const renderGames = () => {
+    const list = [...byId.values()];
+    gamesBox.replaceChildren(...list.map((g) => h('div', { class: 'row admin-row' },
+      h('img', { class: 'mini', src: safeThumb(g), alt: '' }),
+      h('a', { href: '#/game/' + g.id }, g.title), h('span', { class: 'muted' }, g.authorName),
+      g.hidden ? h('span', { class: 'badge warn' }, '非表示') : null,
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn small', type: 'button', onClick: async () => { try { await api.setHidden(g.id, !g.hidden); g.hidden = !g.hidden; renderGames(); } catch (e) { toast(e.message, 'err'); } } }, g.hidden ? '表示' : '非表示'),
+      h('button', { class: 'btn small danger', type: 'button', onClick: async () => {
+        if (!confirm(`「${g.title}」を削除しますか?`)) return;
+        try { await api.deleteGame(g.id); byId.delete(g.id); renderGames(); toast('削除しました'); } catch (e) { toast(e.message, 'err'); }
+      } }, '削除'))));
+  };
+  renderReports(); renderGames();
+  return { title: '管理', el: h('div', { class: 'page' }, h('h1', {}, '管理'),
+    h('section', {}, h('h2', {}, '🚩 通報 (' + reports.length + ')'), reportsBox),
+    h('section', {}, h('h2', {}, 'すべてのゲーム'), gamesBox)) };
+}
+
+// ---------- 投稿ガイド ----------
+const CLAUDE_PROMPT = `このゲームを、ゲーム投稿サイトに載せられる形に整えてください。
+
+条件:
+1. HTMLファイル1つで完結させる(CSSとJavaScriptも同じファイルの中に書く。画像ファイルは使わず、必要なら canvas で描く)
+2. iPad・スマホのタッチ操作と、PCのキーボード/マウス操作の両方で遊べる
+3. 画面サイズに合わせて自動で大きさが変わる(window.innerWidth / innerHeight を使う)
+4. アニメーションのループは requestAnimationFrame を使う
+5. ゲームオーバーやクリアのときに、点数を GameHub.submitScore(点数) で送る(GameHub が無い環境でも動くよう if (window.GameHub) で囲む)
+6. localStorage を使う場合は try/catch で囲む
+
+整えたHTML全体を1つのコードブロックで出力してください。`;
+
+export async function viewGuide() {
+  const copyBtn = h('button', { class: 'btn primary', type: 'button', onClick: async () => { toast((await copyText(CLAUDE_PROMPT)) ? 'コピーしました' : 'コピーできませんでした', 'ok'); } }, '📋 コピーする');
+  const snippet = `// ゲームオーバーのときに呼ぶだけ
+if (window.GameHub) GameHub.submitScore(score);`;
+  return { title: '投稿ガイド', el: h('div', { class: 'page narrow' },
+    h('h1', {}, '📘 投稿ガイド'),
+    h('section', { class: 'panel stack' }, h('h3', {}, '1. 投稿のしかた(3通り)'),
+      h('ul', {},
+        h('li', {}, h('b', {}, 'コードを貼る: '), 'ゲームのHTMLをそのまま貼り付ける。Claudeが作ったゲームはこれがいちばん簡単!'),
+        h('li', {}, h('b', {}, 'ファイルを選ぶ: '), '.html ファイルを選ぶと中身が入ります。'),
+        h('li', {}, h('b', {}, 'URLで登録: '), 'すでにどこかで公開しているゲームのURL(https://〜)を入れます。')),
+      h('a', { class: 'btn primary', href: '#/post' }, 'ゲームを投稿する')),
+    h('section', { class: 'panel stack' }, h('h3', {}, '2. Claudeに「投稿用に整えて」と頼む文章'),
+      h('p', { class: 'muted' }, 'ゲームを作ったClaudeとの会話に、下の文章をそのまま貼り付けると、このサイトで遊べる形にしてくれます。'),
+      h('pre', { class: 'codeblock' }, CLAUDE_PROMPT), copyBtn),
+    h('section', { class: 'panel stack' }, h('h3', {}, '3. ランキングにのせたいとき'),
+      h('p', {}, '投稿画面で「ハイスコア」を選んで、ゲームの中から点数を送ります。'),
+      h('pre', { class: 'codeblock' }, snippet),
+      h('p', { class: 'muted' }, 'ログインして遊んでいる人のベストスコアだけが記録されます。')),
+    h('section', { class: 'panel stack' }, h('h3', {}, '4. 知っておくといいこと'),
+      h('ul', {},
+        h('li', {}, 'ゲームはサイトから隔離された小さな枠の中で動きます。そのため、ほかのサイトへの書き込みやログイン情報の読み取りはできません。'),
+        h('li', {}, 'ゲームのデータ保存(localStorage)は、遊ぶたびにリセットされます。'),
+        h('li', {}, '「一時停止」ボタンは、ほとんどのゲームで効きます(効かないゲームもあります)。'),
+        h('li', {}, 'サイズの目安は200万文字まで。画像は canvas で描くか、小さくして埋め込むと軽くなります。'),
+        h('li', {}, '困ったゲームや書き込みを見つけたら、「通報」ボタンで管理者に知らせてください。')))) };
+}

@@ -1,0 +1,208 @@
+// デモモード用のバックエンド。データはこのブラウザの localStorage の中だけに保存されます。
+// (Firebase の設定をしていない状態でも、画面の動きを試せるようにするためのもの)
+// ※ デモ用なのでパスワードはそのまま保存されます。本番では Firebase が安全に管理します。
+import { defaultThumb } from './util.js';
+
+const KEY = 'gamehub-demo-v1';
+let S = null;
+const listeners = new Set();
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const rid = (p) => p + Math.random().toString(36).slice(2, 10);
+const persist = () => localStorage.setItem(KEY, JSON.stringify(S));
+const need = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+function currentUser() {
+  const uid = S.session;
+  if (!uid || !S.users[uid]) return null;
+  return { uid, ...clone(S.users[uid]), isAdmin: !!S.admins[uid] };
+}
+const emit = () => { const u = currentUser(); listeners.forEach((cb) => cb(u)); };
+const me = () => { const u = currentUser(); need(u, 'ログインが必要です'); return u; };
+
+async function seed() {
+  S.users.system = { username: 'gamehub', displayName: 'ゲーム広場チーム', bio: 'サンプルゲームを置いています', avatar: '🎮', createdAt: Date.now() };
+  try {
+    const res = await fetch('./samples/tap-game.html');
+    if (!res.ok) return;
+    const html = await res.text();
+    const id = rid('g');
+    S.games[id] = {
+      title: 'タップチャレンジ(サンプル)',
+      description: '30秒で、出てくる丸をどれだけタップできるかのシンプルなゲームです。ピンクの大きい丸は1点、黄色の小さい丸は3点。ハイスコアはランキングに載ります。',
+      type: 'html', url: '', chunkCount: 1, devices: ['ipad', 'phone', 'pc'], genre: 'アーケード',
+      controls: 'タップ(クリック)で丸をたたく', scoreMode: 'high', thumb: defaultThumb('タップ'),
+      likeCount: 0, authorUid: 'system', authorName: 'ゲーム広場チーム', authorAvatar: '🎮',
+      parentId: '', parentTitle: '', hidden: false, createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    S.src[id] = html;
+  } catch { /* サンプルが読めなくても続行 */ }
+}
+
+async function init() {
+  try { S = JSON.parse(localStorage.getItem(KEY)); } catch { S = null; }
+  if (!S || !S.users) {
+    S = { users: {}, pw: {}, games: {}, src: {}, likes: {}, comments: {}, reports: {}, scores: {}, admins: {}, session: null };
+    await seed();
+    persist();
+  }
+}
+await init();
+
+const withId = (id, g) => ({ id, ...clone(g) });
+
+const backend = {
+  mode: 'demo',
+
+  onAuthChange(cb) { listeners.add(cb); setTimeout(() => cb(currentUser()), 0); return () => listeners.delete(cb); },
+  currentUser,
+
+  async signUp(username, password) {
+    need(/^[a-z0-9_]{3,16}$/.test(username), 'ユーザー名は半角英数字と _ で3〜16文字にしてください');
+    need(password.length >= 6, 'パスワードは6文字以上にしてください');
+    need(!Object.values(S.users).some((u) => u.username === username), 'そのユーザー名はすでに使われています');
+    const uid = rid('u');
+    const first = Object.keys(S.users).filter((k) => k !== 'system').length === 0;
+    S.users[uid] = { username, displayName: username, bio: '', avatar: '🎮', createdAt: Date.now() };
+    S.pw[uid] = password;
+    if (first) S.admins[uid] = true; // デモでは最初に登録した人を管理者にする
+    S.session = uid;
+    persist(); emit();
+    return currentUser();
+  },
+  async signIn(username, password) {
+    const uid = Object.keys(S.users).find((k) => S.users[k].username === username);
+    need(uid && S.pw[uid] === password, 'ユーザー名かパスワードが違います');
+    S.session = uid; persist(); emit();
+    return currentUser();
+  },
+  async signOut() { S.session = null; persist(); emit(); },
+  async changePassword(oldPw, newPw) {
+    const u = me();
+    need(S.pw[u.uid] === oldPw, '今のパスワードが違います');
+    need(newPw.length >= 6, '新しいパスワードは6文字以上にしてください');
+    S.pw[u.uid] = newPw; persist();
+  },
+
+  async getProfile(uid) {
+    const u = S.users[uid];
+    return u ? { uid, ...clone(u) } : null;
+  },
+  async updateProfile({ displayName, bio, avatar }) {
+    const u = me();
+    Object.assign(S.users[u.uid], { displayName, bio, avatar });
+    for (const g of Object.values(S.games)) {
+      if (g.authorUid === u.uid) { g.authorName = displayName; g.authorAvatar = avatar; }
+    }
+    persist(); emit();
+  },
+
+  async listGames() {
+    return Object.entries(S.games).map(([id, g]) => withId(id, g)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
+  },
+  async listUserGames(uid) {
+    return Object.entries(S.games).filter(([, g]) => g.authorUid === uid).map(([id, g]) => withId(id, g)).sort((a, b) => b.createdAt - a.createdAt);
+  },
+  async listDerived(id) {
+    return Object.entries(S.games).filter(([, g]) => g.parentId === id).map(([k, g]) => withId(k, g));
+  },
+  async getGame(id) { return S.games[id] ? withId(id, S.games[id]) : null; },
+  async getSource(game) { return S.src[game.id] || ''; },
+
+  async createGame(meta, source) {
+    const u = me();
+    const id = rid('g');
+    const now = Date.now();
+    S.games[id] = {
+      ...clone(meta), likeCount: 0, hidden: false, authorUid: u.uid, authorName: u.displayName, authorAvatar: u.avatar,
+      chunkCount: meta.type === 'html' ? 1 : 0, createdAt: now, updatedAt: now,
+    };
+    if (meta.type === 'html') S.src[id] = source;
+    persist();
+    return id;
+  },
+  async updateGame(id, meta, source) {
+    const u = me();
+    const g = S.games[id];
+    need(g, 'ゲームが見つかりません');
+    need(g.authorUid === u.uid || u.isAdmin, '編集できるのは投稿した人だけです');
+    Object.assign(g, clone(meta), { updatedAt: Date.now() });
+    if (meta.type === 'html') { if (source != null) S.src[id] = source; g.chunkCount = 1; } else { g.chunkCount = 0; delete S.src[id]; }
+    persist();
+  },
+  async deleteGame(id) {
+    const u = me();
+    const g = S.games[id];
+    if (!g) return;
+    need(g.authorUid === u.uid || u.isAdmin, '削除できるのは投稿した人と管理者だけです');
+    delete S.games[id]; delete S.src[id]; delete S.likes[id]; delete S.comments[id]; delete S.scores[id];
+    persist();
+  },
+  async setHidden(id, hidden) {
+    need(me().isAdmin, '管理者だけができる操作です');
+    S.games[id].hidden = !!hidden; persist();
+  },
+
+  async hasLiked(id) { const u = currentUser(); return !!(u && S.likes[id] && S.likes[id][u.uid]); },
+  async toggleLike(id) {
+    const u = me();
+    const g = S.games[id];
+    need(g, 'ゲームが見つかりません');
+    S.likes[id] = S.likes[id] || {};
+    if (S.likes[id][u.uid]) { delete S.likes[id][u.uid]; g.likeCount = Math.max(0, g.likeCount - 1); }
+    else { S.likes[id][u.uid] = true; g.likeCount += 1; }
+    persist();
+    return { liked: !!S.likes[id][u.uid], count: g.likeCount };
+  },
+
+  async listComments(id) { return clone(S.comments[id] || []); },
+  async addComment(id, text) {
+    const u = me();
+    need(S.games[id], 'ゲームが見つかりません');
+    S.comments[id] = S.comments[id] || [];
+    const c = { id: rid('c'), uid: u.uid, name: u.displayName, avatar: u.avatar, text, createdAt: Date.now() };
+    S.comments[id].push(c); persist();
+    return clone(c);
+  },
+  async deleteComment(gameId, cid) {
+    const u = me();
+    const list = S.comments[gameId] || [];
+    const c = list.find((x) => x.id === cid);
+    if (!c) return;
+    const g = S.games[gameId];
+    need(c.uid === u.uid || u.isAdmin || (g && g.authorUid === u.uid), '削除できません');
+    S.comments[gameId] = list.filter((x) => x.id !== cid); persist();
+  },
+
+  async report({ gameId, gameTitle, commentId = '', commentText = '', reason }) {
+    const u = me();
+    const id = rid('r');
+    S.reports[id] = { gameId, gameTitle, commentId, commentText, reason, reporterUid: u.uid, reporterName: u.displayName, createdAt: Date.now() };
+    persist();
+  },
+  async listReports() {
+    need(me().isAdmin, '管理者だけが見られます');
+    return Object.entries(S.reports).map(([id, r]) => ({ id, ...clone(r) })).sort((a, b) => b.createdAt - a.createdAt);
+  },
+  async resolveReport(id) { need(me().isAdmin, '管理者だけができる操作です'); delete S.reports[id]; persist(); },
+
+  async submitScore(gameId, score, mode) {
+    const u = me();
+    S.scores[gameId] = S.scores[gameId] || {};
+    const old = S.scores[gameId][u.uid];
+    const better = !old || (mode === 'low' ? score < old.score : score > old.score);
+    if (better) S.scores[gameId][u.uid] = { uid: u.uid, name: u.displayName, avatar: u.avatar, score, at: Date.now() };
+    persist();
+    return better;
+  },
+  async topScores(gameId, mode) {
+    const arr = Object.values(S.scores[gameId] || {}).map(clone);
+    arr.sort((a, b) => (mode === 'low' ? a.score - b.score : b.score - a.score));
+    return arr.slice(0, 10);
+  },
+  async myBestScore(gameId) {
+    const u = currentUser();
+    return u && S.scores[gameId] && S.scores[gameId][u.uid] ? S.scores[gameId][u.uid].score : null;
+  },
+};
+
+export default backend;

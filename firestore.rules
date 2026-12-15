@@ -1,0 +1,95 @@
+rules_version = '2';
+// Firebase コンソール → Firestore Database → 「ルール」に、このファイルの中身を丸ごと貼り付けて「公開」します。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function gameAuthor(gameId) {
+      return get(/databases/$(database)/documents/games/$(gameId)).data.authorUid == request.auth.uid;
+    }
+
+    // 管理者の名簿: 自分が載っているかだけ読める。書き込みは Firebase コンソールからだけ
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ユーザープロフィール
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username', 'displayName', 'bio', 'avatar', 'createdAt'])
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 20
+        && request.resource.data.bio.size() <= 200;
+      // username と createdAt は変えられない
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.displayName.size() <= 20
+        && request.resource.data.bio.size() <= 200;
+      allow delete: if false;
+    }
+
+    // ゲーム
+    match /games/{gameId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.title is string && request.resource.data.title.size() <= 50
+        && request.resource.data.likeCount == 0
+        && (request.resource.data.type == 'html' || (request.resource.data.type == 'url' && request.resource.data.url.matches('https://.*')));
+      allow update: if signedIn() && (
+        resource.data.authorUid == request.auth.uid
+        || isAdmin()
+        // 他の人は「いいね数を ±1 するだけ」ならOK
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
+            && (request.resource.data.likeCount - resource.data.likeCount == 1
+                || request.resource.data.likeCount - resource.data.likeCount == -1))
+      );
+      allow delete: if signedIn() && (resource.data.authorUid == request.auth.uid || isAdmin());
+
+      // ゲームのHTML本体(分割して保存)
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow write: if signedIn() && (gameAuthor(gameId) || isAdmin());
+      }
+
+      // いいね(1人1回): 自分の分だけ
+      match /likes/{uid} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, delete: if signedIn() && request.auth.uid == uid;
+        allow update: if false;
+      }
+
+      // コメント
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300;
+        allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin() || gameAuthor(gameId));
+        allow update: if false;
+      }
+
+      // ハイスコア(1人1件)
+      match /scores/{uid} {
+        allow read: if true;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.score is number;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 通報: だれでも(ログインしていれば)送れる。読めるのは管理者だけ
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.reason.size() <= 300;
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+  }
+}
