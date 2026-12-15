@@ -47,6 +47,10 @@ service cloud.firestore {
             && (request.resource.data.likeCount - resource.data.likeCount == 1
                 || request.resource.data.likeCount - resource.data.likeCount == -1))
       );
+      // 遊ばれた回数: ログインしていなくても「+1」だけできる
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playCount'])
+        && request.resource.data.playCount is int
+        && request.resource.data.playCount - resource.data.get('playCount', 0) == 1;
       allow delete: if signedIn() && (resource.data.authorUid == request.auth.uid || isAdmin());
 
       // ゲームのHTML本体(分割して保存)

@@ -19,7 +19,7 @@ const {
 } = authM;
 const {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
-  query, where, orderBy, limit, writeBatch, runTransaction,
+  query, where, orderBy, limit, writeBatch, runTransaction, increment,
 } = fsM;
 
 const app = appM.initializeApp(firebaseConfig);
@@ -188,6 +188,8 @@ const backend = {
     }
     await deleteDoc(doc(db, 'games', id));
   }),
+  // 遊ばれた回数(ログインしていなくても +1 できる)
+  addPlay: wrap(async (id) => { await updateDoc(doc(db, 'games', id), { playCount: increment(1) }); }),
   setHidden: wrap(async (id, hidden) => { await updateDoc(doc(db, 'games', id), { hidden: !!hidden }); }),
 
   // ---- いいね ----

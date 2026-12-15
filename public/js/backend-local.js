@@ -194,6 +194,7 @@ const backend = {
     persist();
     return better;
   },
+  async addPlay(id) { const g = S.games[id]; if (g) { g.playCount = (g.playCount || 0) + 1; persist(); } },
   async topScores(gameId, mode) {
     const arr = Object.values(S.scores[gameId] || {}).map(clone);
     arr.sort((a, b) => (mode === 'low' ? a.score - b.score : b.score - a.score));

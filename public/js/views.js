@@ -60,7 +60,7 @@ function gameCard(g, { showHidden = false } = {}) {
       h('h3', { class: 'card-title' }, g.title),
       h('div', { class: 'card-meta' },
         h('span', { class: 'by' }, avatar(g.authorAvatar, 'sm'), g.authorName),
-        h('span', { class: 'likes' }, '♥ ' + (g.likeCount || 0))),
+        h('span', { class: 'likes' }, '▶ ' + (g.playCount || 0) + '  ♥ ' + (g.likeCount || 0))),
       h('div', { class: 'badges' },
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
@@ -156,6 +156,7 @@ export async function viewHome() {
   let q = '', genre = '', sort = 'new';
   const devs = new Set();
   const grid = h('div', { class: 'grid' });
+  const shelf = h('section', { class: 'shelf' });
   const count = h('span', { class: 'muted' });
 
   const render = () => {
@@ -168,9 +169,17 @@ export async function viewHome() {
       for (const d of devs) if (!(g.devices || []).includes(d)) return false;
       return true;
     });
-    list = list.slice().sort((a, b) => (sort === 'pop' ? (b.likeCount || 0) - (a.likeCount || 0) || b.createdAt - a.createdAt : b.createdAt - a.createdAt));
+    list = list.slice().sort((a, b) => (sort === 'pop' ? (b.likeCount || 0) - (a.likeCount || 0) || b.createdAt - a.createdAt
+      : sort === 'play' ? (b.playCount || 0) - (a.playCount || 0) || b.createdAt - a.createdAt : b.createdAt - a.createdAt));
     grid.replaceChildren(...list.map((g) => gameCard(g, { showHidden: true })));
     count.textContent = list.length + '本のゲーム';
+    // 条件をしぼっていないときだけ「人気」の棚を出す
+    const popular = games.filter((g) => (g.likeCount || 0) + (g.playCount || 0) > 0)
+      .sort((a, b) => ((b.likeCount || 0) * 3 + (b.playCount || 0)) - ((a.likeCount || 0) * 3 + (a.playCount || 0))).slice(0, 4);
+    const filtering = q || genre || devs.size;
+    shelf.replaceChildren(...(!filtering && games.length >= 5 && popular.length >= 2
+      ? [h('h2', { class: 'shelf-title' }, '🔥 人気のゲーム'), h('div', { class: 'grid' }, popular.map((g) => gameCard(g))), h('h2', { class: 'shelf-title' }, '🆕 みんなのゲーム')]
+      : []));
     if (!list.length) {
       grid.replaceChildren(empty(games.length ? '条件に合うゲームがありません' : 'まだゲームがありません。最初の1本を投稿してみよう!',
         h('a', { class: 'btn primary', href: '#/post' }, 'ゲームを投稿する')));
@@ -181,7 +190,7 @@ export async function viewHome() {
   const genreSel = h('select', { onChange: (e) => { genre = e.target.value; render(); } },
     h('option', { value: '' }, 'ジャンル: すべて'), GENRES.map((x) => h('option', { value: x }, x)));
   const sortSel = h('select', { onChange: (e) => { sort = e.target.value; render(); } },
-    h('option', { value: 'new' }, '新着順'), h('option', { value: 'pop' }, '人気順(いいね)'));
+    h('option', { value: 'new' }, '新着順'), h('option', { value: 'pop' }, '人気順(いいね)'), h('option', { value: 'play' }, '遊ばれた順'));
   const chips = DEVICES.map((d) => {
     const b = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onClick: () => {
       if (devs.has(d.id)) devs.delete(d.id); else devs.add(d.id);
@@ -199,9 +208,18 @@ export async function viewHome() {
       h('a', { class: 'btn primary big', href: '#/post' }, '＋ ゲームを投稿する')),
     welcome(),
     h('div', { class: 'filters' }, search, h('div', { class: 'chips' }, chips), genreSel, sortSel),
-    count, grid);
+    shelf, count, grid);
   render();
   return { el, title: '' };
+}
+
+// ---------- 遊ばれた回数(同じ画面では1回だけ数える) ----------
+function countPlay(id) {
+  try {
+    if (sessionStorage.getItem('gh_played_' + id)) return;
+    sessionStorage.setItem('gh_played_' + id, '1');
+  } catch { /* ignore */ }
+  api.addPlay(id).catch(() => {});
 }
 
 // ---------- ゲーム詳細 ----------
@@ -230,10 +248,10 @@ export async function viewGame(id) {
     ranking.replaceChildren(
       h('h3', {}, '🏆 ランキング ', h('small', { class: 'muted' }, scoreMode === 'low' ? '(小さいほど上位)' : '(大きいほど上位)')),
       top.length
-        ? h('ol', { class: 'rank' }, top.map((s, i) => h('li', {},
+        ? h('ol', { class: 'rank' }, top.map((s, i) => h('li', { class: state.me && s.uid === state.me.uid ? 'me' : '' },
           h('span', { class: 'rk' }, i + 1), avatar(s.avatar, 'sm'), h('span', { class: 'nm' }, s.name), h('span', { class: 'sc' }, String(s.score)))))
         : h('p', { class: 'muted' }, 'まだ記録がありません。いちばん乗りを目指そう!'),
-      mine != null ? h('p', { class: 'muted' }, 'あなたのベスト: ' + mine) : null);
+      mine != null ? h('p', { class: 'muted' }, 'あなたのベスト: ' + mine + (top.some((s) => state.me && s.uid === state.me.uid) ? '(ランクイン中!)' : '(あと少しで10位以内を目指そう)')) : null);
   };
 
   let warned = false;
@@ -257,6 +275,7 @@ export async function viewGame(id) {
       if (g.type === 'html') src = await api.getSource(g);
       else if (!/^https:\/\//i.test(g.url || '')) throw new Error('このゲームのURLは安全ではないので開けません');
       player = createPlayer(g, src, { onScore });
+      countPlay(g.id);
       stage.replaceChildren(player.el);
       let paused = false;
       const pauseBtn = h('button', { class: 'btn', type: 'button', onClick: () => {
@@ -358,6 +377,7 @@ export async function viewGame(id) {
       h('div', { class: 'badges' },
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d) + 'OK'))),
+      h('p', { class: 'muted' }, '▶ ' + (g.playCount || 0) + '回 あそばれた ・ ♥ ' + (g.likeCount || 0)),
       g.description ? h('p', { class: 'desc' }, g.description) : null,
       g.controls ? h('div', { class: 'panel' }, h('h3', {}, '🕹 あそびかた'), h('p', {}, g.controls)) : null,
       related,
@@ -623,12 +643,13 @@ export async function viewUser(uid) {
   const mine = state.me && state.me.uid === uid;
   const vis = games.filter((g) => !g.hidden || mine || (state.me && state.me.isAdmin));
   const likes = vis.reduce((n, g) => n + (g.likeCount || 0), 0);
+  const plays = vis.reduce((n, g) => n + (g.playCount || 0), 0);
   return { title: p.displayName, el: h('div', { class: 'page' },
     h('section', { class: 'profile' },
       avatar(p.avatar, 'xl'),
       h('div', {},
         h('h1', {}, p.displayName),
-        h('p', { class: 'muted' }, '@' + p.username + ' ・ 投稿 ' + vis.length + '本 ・ もらったいいね ♥' + likes),
+        h('p', { class: 'muted' }, '@' + p.username + ' ・ 投稿 ' + vis.length + '本 ・ あそばれた ▶' + plays + '回 ・ もらったいいね ♥' + likes),
         p.bio ? h('p', {}, p.bio) : null,
         mine ? h('a', { class: 'btn', href: '#/settings' }, 'プロフィールを編集') : null)),
     h('div', { class: 'grid' }, vis.length ? vis.map((g) => gameCard(g, { showHidden: true })) : [empty('まだ投稿がありません')])) };
