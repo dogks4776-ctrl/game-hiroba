@@ -1,6 +1,7 @@
 {
   // Cloudflare に「public フォルダの中身をサイトとして公開する」と伝える設定
   "name": "game-hiroba",
-  "compatibility_date": "2026-12-01",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
   "assets": { "directory": "./public" }
 }
