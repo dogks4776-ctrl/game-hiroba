@@ -254,3 +254,20 @@ blockquote { margin: .4rem 0; padding: .3rem .8rem; border-left: 3px solid var(-
 :root[data-theme="light"] .rank li.me { background: rgba(229, 54, 127, .12); }
 :root[data-theme="light"] #header { background: rgba(255, 255, 255, .88); }
 :root[data-theme="light"] .toast { background: #343a8a; }
+
+/* 対戦 */
+.badge.multi { background: #1d4d3a; color: #aaf5cf; }
+:root[data-theme="light"] .badge.multi { background: #d9f7e8; color: #146944; }
+.stage.lobby-mode { aspect-ratio: auto; min-height: 18rem; background: var(--panel); display: grid; place-items: center; padding: 1.2rem; overflow: visible; }
+.lobby { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: .8rem; }
+.center { text-align: center; justify-content: center; }
+.row.center { justify-content: center; }
+.code-input { width: 7.5rem; text-align: center; font-size: 1.4rem; letter-spacing: .25rem; text-transform: uppercase; font-weight: 800; }
+.room-code { text-align: center; font-size: 3rem; font-weight: 900; letter-spacing: .5rem; color: var(--accent); }
+.members { display: flex; flex-direction: column; gap: .35rem; }
+.member { padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 10px; }
+.conn.open { color: #6ee7a8; } .conn.connecting { color: var(--muted); } .conn.closed { color: #ff8e9b; }
+:root[data-theme="light"] .conn.open { color: #138a5b; }
+.multi-row { align-items: center; gap: .5rem; }
+.multi-row input[type=checkbox] { width: 1.3rem; height: 1.3rem; }
+.multi-row select { width: auto; }

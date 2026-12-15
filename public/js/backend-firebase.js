@@ -19,7 +19,7 @@ const {
 } = authM;
 const {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
-  query, where, orderBy, limit, writeBatch, runTransaction, increment,
+  query, where, orderBy, limit, writeBatch, runTransaction, increment, onSnapshot,
 } = fsM;
 
 const app = appM.initializeApp(firebaseConfig);
@@ -210,6 +210,66 @@ const backend = {
     const s = await getDocs(query(collection(db, 'users'), limit(300)));
     return s.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }),
+
+  // ---- 対戦の部屋(つなぐための「連絡所」。ゲームの動きそのものは通りません) ----
+  roomCreate: wrap(async (gameId, maxPlayers, pid, name) => {
+    const uid = auth.currentUser && auth.currentUser.uid;
+    if (!uid) throw new Error('ログインが必要です');
+    const CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    for (let t = 0; t < 8; t++) {
+      const code = Array.from({ length: 4 }, () => CH[Math.floor(Math.random() * CH.length)]).join('');
+      const ref = doc(db, 'rooms', code);
+      if ((await getDoc(ref)).exists()) continue;
+      await setDoc(ref, { gameId, hostUid: uid, hostPid: pid, max: maxPlayers, status: 'lobby', roster: [], createdAt: now() });
+      await setDoc(doc(db, 'rooms', code, 'peers', pid), { pid, uid, name, joinedAt: now() });
+      return code;
+    }
+    throw new Error('部屋を作れませんでした。もう一度試してください');
+  }),
+  roomGet: wrap(async (code) => {
+    const d = await getDoc(doc(db, 'rooms', code));
+    return d.exists() ? d.data() : null;
+  }),
+  roomJoin: wrap(async (code, pid, name) => {
+    const uid = auth.currentUser && auth.currentUser.uid;
+    if (!uid) throw new Error('ログインが必要です');
+    const d = await getDoc(doc(db, 'rooms', code));
+    if (!d.exists() || now() - d.data().createdAt > 6 * 3600 * 1000) throw new Error('その合言葉の部屋は見つかりません');
+    const r = d.data();
+    if (r.status !== 'lobby') throw new Error('その部屋はもう始まっています');
+    const peers = await getDocs(collection(db, 'rooms', code, 'peers'));
+    if (peers.size >= r.max) throw new Error('その部屋はいっぱいです');
+    await setDoc(doc(db, 'rooms', code, 'peers', pid), { pid, uid, name, joinedAt: now() });
+    return r;
+  }),
+  roomWatch(code, cb) {
+    return onSnapshot(doc(db, 'rooms', code), (d) => cb(d.exists() ? d.data() : null), () => cb(null));
+  },
+  roomWatchPeers(code, cb) {
+    return onSnapshot(collection(db, 'rooms', code, 'peers'), (s) => cb(s.docs.map((d) => d.data()).sort((a, b) => a.joinedAt - b.joinedAt || (a.pid < b.pid ? -1 : 1))), () => {});
+  },
+  roomWatchSignals(code, pid, cb) {
+    const uid = auth.currentUser && auth.currentUser.uid;
+    const q = query(collection(db, 'rooms', code, 'signals'), where('toUid', '==', uid), where('to', '==', pid));
+    return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
+  },
+  roomSignal: wrap(async (code, sig) => {
+    const uid = auth.currentUser && auth.currentUser.uid;
+    await addDoc(collection(db, 'rooms', code, 'signals'), { ...sig, toUid: sig.to.split(':')[0], fromUid: uid, at: now() });
+  }),
+  roomAck(code, id) { return deleteDoc(doc(db, 'rooms', code, 'signals', id)).catch(() => {}); },
+  roomSetStatus: wrap(async (code, status, roster) => { await updateDoc(doc(db, 'rooms', code), { status, roster: roster || [] }); }),
+  async roomLeave(code, pid, isHost) {
+    try {
+      if (isHost) {
+        const peers = await getDocs(collection(db, 'rooms', code, 'peers'));
+        await Promise.all(peers.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+        await deleteDoc(doc(db, 'rooms', code));
+      } else {
+        await deleteDoc(doc(db, 'rooms', code, 'peers', pid));
+      }
+    } catch { /* ignore */ }
+  },
 
   // 遊ばれた回数(ログインしていなくても +1 できる)
   addPlay: wrap(async (id) => { await updateDoc(doc(db, 'games', id), { playCount: increment(1) }); }),

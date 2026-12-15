@@ -48,6 +48,16 @@ async function init() {
 }
 await init();
 
+const ROOMS_KEY = 'gamehub-demo-rooms-v1';
+const rooms = () => { try { return JSON.parse(localStorage.getItem(ROOMS_KEY) || '{}'); } catch { return {}; } };
+const saveRooms = (R) => localStorage.setItem(ROOMS_KEY, JSON.stringify(R));
+function pollWatch(read, cb) {
+  let last = null;
+  const tick = () => { const v = JSON.stringify(read()); if (v !== last) { last = v; cb(JSON.parse(v)); } };
+  tick();
+  const t = setInterval(tick, 200);
+  return () => clearInterval(t);
+}
 const withId = (id, g) => ({ id, ...clone(g) });
 
 const backend = {
@@ -194,6 +204,46 @@ const backend = {
     if (better) S.scores[gameId][u.uid] = { uid: u.uid, name: u.displayName, avatar: u.avatar, score, at: Date.now() };
     persist();
     return better;
+  },
+  // ---- 対戦の部屋(デモ版: ブラウザのタブ同士で動作確認できるよう、localStorage を使う) ----
+  async roomCreate(gameId, maxPlayers, pid, name) {
+    const u = me();
+    const R = rooms();
+    const CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    let code;
+    do { code = Array.from({ length: 4 }, () => CH[Math.floor(Math.random() * CH.length)]).join(''); } while (R[code]);
+    R[code] = { room: { gameId, hostUid: u.uid, hostPid: pid, max: maxPlayers, status: 'lobby', roster: [], createdAt: Date.now() }, peers: { [pid]: { pid, uid: u.uid, name, joinedAt: Date.now() } }, signals: {} };
+    saveRooms(R);
+    return code;
+  },
+  async roomGet(code) { const r = rooms()[code]; return r ? clone(r.room) : null; },
+  async roomJoin(code, pid, name) {
+    const u = me();
+    const R = rooms();
+    const r = R[code];
+    need(r && Date.now() - r.room.createdAt < 6 * 3600 * 1000, 'その合言葉の部屋は見つかりません');
+    need(r.room.status === 'lobby', 'その部屋はもう始まっています');
+    need(Object.keys(r.peers).length < r.room.max, 'その部屋はいっぱいです');
+    r.peers[pid] = { pid, uid: u.uid, name, joinedAt: Date.now() };
+    saveRooms(R);
+    return clone(r.room);
+  },
+  roomWatch(code, cb) { return pollWatch(() => { const r = rooms()[code]; return r ? r.room : null; }, cb); },
+  roomWatchPeers(code, cb) { return pollWatch(() => { const r = rooms()[code]; return r ? Object.values(r.peers).sort((a, b) => a.joinedAt - b.joinedAt || (a.pid < b.pid ? -1 : 1)) : []; }, cb); },
+  roomWatchSignals(code, pid, cb) { return pollWatch(() => { const r = rooms()[code]; return r ? Object.entries(r.signals).filter(([, s]) => s.to === pid).map(([id, s]) => ({ id, ...s })) : []; }, cb); },
+  async roomSignal(code, sig) {
+    const R = rooms();
+    if (!R[code]) return;
+    R[code].signals[rid('s')] = { ...sig, at: Date.now() };
+    saveRooms(R);
+  },
+  async roomAck(code, id) { const R = rooms(); if (R[code]) { delete R[code].signals[id]; saveRooms(R); } },
+  async roomSetStatus(code, status, roster) { const R = rooms(); if (R[code]) { R[code].room.status = status; R[code].room.roster = roster || []; saveRooms(R); } },
+  async roomLeave(code, pid, isHost) {
+    const R = rooms();
+    if (!R[code]) return;
+    if (isHost) delete R[code]; else delete R[code].peers[pid];
+    saveRooms(R);
   },
   async reactions(id) {
     const r = (S.reactions && S.reactions[id]) || {};

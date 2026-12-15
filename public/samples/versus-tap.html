@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>タップ対決(対戦サンプル)</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#101436;color:#fff;font-family:-apple-system,"Hiragino Sans",sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  #app{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px}
+  h1{margin:0;font-size:22px}
+  #msg{font-size:20px;min-height:30px;text-align:center}
+  #big{font-size:min(14vw,64px);font-weight:800}
+  #tap{width:min(60vw,260px);height:min(60vw,260px);border-radius:50%;border:0;font-size:34px;font-weight:800;color:#fff;background:linear-gradient(135deg,#ff6b8a,#ff7a45);box-shadow:0 10px 30px rgba(255,107,138,.45);touch-action:manipulation}
+  #tap:active{transform:scale(.95)}
+  #tap:disabled{opacity:.35;box-shadow:none}
+  #board{width:min(92vw,520px);display:flex;flex-direction:column;gap:6px}
+  .row{display:flex;align-items:center;gap:8px}
+  .nm{width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+  .bar{flex:1;height:16px;background:#232a63;border-radius:8px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#6aa8ff,#a855f7);width:0;transition:width .1s}
+  .row.me .bar i{background:linear-gradient(90deg,#ff6b8a,#ff7a45)}
+  .sc{width:44px;text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>⚡ タップ対決</h1>
+  <div id="big"></div>
+  <div id="msg">つないでいます…</div>
+  <button id="tap" disabled>タップ!</button>
+  <div id="board"></div>
+</div>
+<script>
+// 対戦ゲームのひな形: GameHub.room を使って、友達と同時に遊びます。
+//   GameHub.room.onReady(info)   … 部屋の準備ができたら呼ばれる(info.players に参加者)
+//   GameHub.room.send(データ)     … 全員に送る(確実に届く)
+//   GameHub.room.sendFast(データ) … 全員に送る(速い。たまに欠けてもいい動きの情報向け)
+//   GameHub.room.onMessage((だれから, データ) => ...)  … 受け取る
+var R = window.GameHub && GameHub.room;
+var DURATION = 15000;
+var phase = 'wait', n = 0, scores = {}, finals = {}, players = [], meId = '', endAt = 0, ticker = null, started = false;
+var $ = function (id) { return document.getElementById(id); };
+
+function connected() { return players.filter(function (p) { return p.connected; }); }
+function render() {
+  var max = 10;
+  players.forEach(function (p) { max = Math.max(max, scores[p.id] || 0); });
+  $('board').innerHTML = players.map(function (p) {
+    var s = scores[p.id] || 0;
+    return '<div class="row' + (p.id === meId ? ' me' : '') + '"><span class="nm">' + esc(p.name) + (p.connected ? '' : '(切断)') + '</span>' +
+      '<span class="bar"><i style="width:' + Math.round(s / max * 100) + '%"></i></span><span class="sc">' + s + '</span></div>';
+  }).join('');
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+
+function begin() {
+  if (started) return; started = true; phase = 'count';
+  var c = 3; $('msg').textContent = 'よーい…';
+  (function step() {
+    if (c > 0) { $('big').textContent = c--; setTimeout(step, 700); return; }
+    $('big').textContent = 'スタート!'; phase = 'play'; endAt = Date.now() + DURATION; $('tap').disabled = false;
+    ticker = setInterval(tick, 100); tick();
+  })();
+}
+function tick() {
+  var left = Math.max(0, endAt - Date.now());
+  $('msg').textContent = 'のこり ' + Math.ceil(left / 1000) + ' 秒 ・ どんどんタップ!';
+  if (left <= 0) finish();
+}
+function finish() {
+  clearInterval(ticker); phase = 'wait-result'; $('tap').disabled = true; $('big').textContent = '終了!';
+  finals[meId] = n; scores[meId] = n; R.send({ t: 'f', n: n }); render(); check();
+}
+function check() {
+  if (phase !== 'wait-result') { return; }
+  var need = connected();
+  if (!need.every(function (p) { return finals[p.id] != null; })) { $('msg').textContent = 'ほかの人の結果を待っています…'; return; }
+  phase = 'result';
+  var best = -1, winners = [];
+  need.forEach(function (p) { var s = finals[p.id]; if (s > best) { best = s; winners = [p]; } else if (s === best) winners.push(p); });
+  $('big').textContent = winners.some(function (p) { return p.id === meId; }) ? '🏆 かち!' : '😢 まけ…';
+  $('msg').textContent = '1位: ' + winners.map(function (p) { return p.name; }).join('・') + '(' + best + '回)';
+  render();
+}
+
+$('tap').addEventListener('pointerdown', function (e) {
+  e.preventDefault(); if (phase !== 'play') return;
+  n++; scores[meId] = n; R.sendFast({ t: 's', n: n }); render();
+});
+
+if (!R) {
+  $('msg').textContent = 'このゲームは対戦用です。サイトのゲームページから「部屋」に入って遊んでね。';
+} else {
+  R.onReady(function (info) {
+    players = info.players; meId = info.me.id;
+    players.forEach(function (p) { scores[p.id] = 0; });
+    render();
+    $('msg').textContent = info.isHost ? 'まもなくスタート…' : 'ホストの合図を待っています…';
+    if (info.isHost) setTimeout(function () { R.send({ t: 'go' }); begin(); }, 2000);
+  });
+  R.onPlayers(function (list) { players = list; render(); check(); });
+  R.onMessage(function (from, d) {
+    if (!d) return;
+    if (d.t === 'go') begin();
+    else if (d.t === 's') { scores[from] = Math.max(scores[from] || 0, d.n); render(); }
+    else if (d.t === 'f') { finals[from] = d.n; scores[from] = d.n; render(); check(); }
+  });
+}
+</script>
+</body>
+</html>

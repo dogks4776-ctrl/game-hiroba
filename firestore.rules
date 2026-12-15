@@ -102,6 +102,34 @@ service cloud.firestore {
       }
     }
 
+    // 対戦の部屋: 友達どうしをつなぐための「連絡所」(ゲームの動きそのものは、この中を通りません)
+    match /rooms/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && code.matches('[A-Z0-9]{4}')
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.max is int && request.resource.data.max >= 2 && request.resource.data.max <= 8;
+      allow update: if signedIn() && resource.data.hostUid == request.auth.uid;
+      allow delete: if signedIn() && (resource.data.hostUid == request.auth.uid || isAdmin());
+
+      match /peers/{pid} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && pid.matches(request.auth.uid + ':.*') && request.resource.data.uid == request.auth.uid;
+        allow delete: if signedIn() && (pid.matches(request.auth.uid + ':.*')
+          || get(/databases/$(database)/documents/rooms/$(code)).data.hostUid == request.auth.uid || isAdmin());
+      }
+
+      // つなぐための手紙(相手の端末だけが読める。読んだら消える)
+      match /signals/{sid} {
+        allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.data is string && request.resource.data.data.size() < 30000;
+        allow read: if signedIn() && resource.data.toUid == request.auth.uid;
+        allow delete: if signedIn() && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow update: if false;
+      }
+    }
+
     // 通報: だれでも(ログインしていれば)送れる。読めるのは管理者だけ
     match /reports/{reportId} {
       allow create: if signedIn()

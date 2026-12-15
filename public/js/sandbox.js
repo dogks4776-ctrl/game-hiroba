@@ -56,6 +56,31 @@ const SHIM = `(function(){
   });
   // 4) ハイスコア送信用:  GameHub.submitScore(点数)
   window.GameHub={submitScore:function(n){n=Number(n);if(isFinite(n))post({type:'gh-score',score:n})}};
+  // 5) 対戦:  GameHub.room  (部屋に入って遊んでいるときだけ有効。active が true なら対戦中)
+  var rmInfo=null,rmMsg=[],rmPl=[],rmReady=[];
+  window.GameHub.room={
+    get active(){return !!rmInfo},
+    get code(){return rmInfo?rmInfo.code:''},
+    get me(){return rmInfo?rmInfo.me:null},
+    get players(){return rmInfo?rmInfo.players:[]},
+    get isHost(){return !!(rmInfo&&rmInfo.isHost)},
+    send:function(d,to){post({type:'gh-room-send',data:d,to:to||null,fast:false})},
+    sendFast:function(d,to){post({type:'gh-room-send',data:d,to:to||null,fast:true})},
+    onMessage:function(f){if(typeof f==='function')rmMsg.push(f)},
+    onPlayers:function(f){if(typeof f!=='function')return;rmPl.push(f);if(rmInfo)try{f(rmInfo.players)}catch(e){console.error(e)}},
+    onReady:function(f){if(typeof f!=='function')return;if(rmInfo)try{f(rmInfo)}catch(e){console.error(e)}else rmReady.push(f)}
+  };
+  window.addEventListener('message',function(e){
+    var d=e.data;if(!d||typeof d!=='object')return;
+    if(d.type==='gh-room-info'&&d.info){
+      var first=!rmInfo;rmInfo=d.info;
+      if(first){var r=rmReady;rmReady=[];r.forEach(function(f){try{f(rmInfo)}catch(x){console.error(x)}})}
+      rmPl.forEach(function(f){try{f(rmInfo.players)}catch(x){console.error(x)}});
+    }else if(d.type==='gh-room-msg'){
+      rmMsg.forEach(function(f){try{f(d.from,d.data)}catch(x){console.error(x)}});
+    }
+  });
+  post({type:'gh-room-hello'});
 })();`;
 
 const CSP = `<meta http-equiv="Content-Security-Policy" content="form-action 'none'; frame-src 'none'; base-uri 'none'">`;
@@ -112,8 +137,26 @@ export function createPlayer(game, source, handlers = {}) {
     if (!d || typeof d !== 'object') return;
     if (d.type === 'gh-score' && typeof d.score === 'number' && isFinite(d.score)) handlers.onScore && handlers.onScore(d.score);
     if (d.type === 'gh-snap') handlers.onSnap && handlers.onSnap(typeof d.data === 'string' ? d.data : null);
+    if (handlers.room) {
+      if (d.type === 'gh-room-hello') { gameReady = true; pushInfo(); queue.splice(0).forEach(toGame); }
+      if (d.type === 'gh-room-send') handlers.room.send(d.data, typeof d.to === 'string' ? d.to : null, !!d.fast);
+    }
   };
   window.addEventListener('message', onMessage);
+
+  // 対戦: 部屋の情報・相手からのデータをゲームに渡す
+  const toGame = (m) => { try { frame.contentWindow.postMessage(m, '*'); } catch { /* ignore */ } };
+  const pushInfo = () => { if (handlers.room) toGame({ type: 'gh-room-info', info: handlers.room.info() }); };
+  const roomOffs = [];
+  let gameReady = false; // ゲームの準備ができる前に届いたデータは、いったんためておく
+  const queue = [];
+  if (handlers.room) {
+    roomOffs.push(handlers.room.on('message', ({ from, data }) => {
+      const m = { type: 'gh-room-msg', from, data };
+      if (gameReady) toGame(m); else queue.push(m);
+    }));
+    roomOffs.push(handlers.room.on('members', pushInfo));
+  }
 
   const send = (type) => { try { frame.contentWindow.postMessage({ type }, '*'); } catch { /* ignore */ } };
   let pseudoFs = false;
@@ -145,6 +188,7 @@ export function createPlayer(game, source, handlers = {}) {
     },
     destroy: () => {
       window.removeEventListener('message', onMessage);
+      roomOffs.forEach((off) => off());
       document.removeEventListener('fullscreenchange', onFsChange);
       if (pseudoFs) setPseudo(false);
       if (document.fullscreenElement === wrap) document.exitFullscreen().catch(() => {});

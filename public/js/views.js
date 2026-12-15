@@ -2,6 +2,7 @@
 import { api, isDemo } from './api.js';
 import { state, go, loginUrl } from './state.js';
 import { createPlayer } from './sandbox.js';
+import { hostRoom, joinRoom } from './room.js';
 import {
   h, GENRES, DEVICES, AVATARS, LIMITS, validUsername, fmtDate, toast, copyText, fileToText,
   imageFileToThumb, normalizeThumb, defaultThumb,
@@ -62,6 +63,7 @@ function gameCard(g, { showHidden = false } = {}) {
         h('span', { class: 'by' }, avatar(g.authorAvatar, 'sm'), g.authorName),
         h('span', { class: 'likes' }, '▶ ' + (g.playCount || 0) + '  ♥ ' + (g.likeCount || 0))),
       h('div', { class: 'badges' },
+        g.multi ? h('span', { class: 'badge multi' }, '👥 対戦') : null,
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
 }
@@ -81,8 +83,8 @@ function loadQr() {
   }
   return qrLoading;
 }
-function shareDialog(g) {
-  const url = location.origin + location.pathname + '#/game/' + g.id;
+function shareDialog(g, roomCode) {
+  const url = location.origin + location.pathname + '#/game/' + g.id + (roomCode ? '?room=' + roomCode : '');
   const qrBox = h('div', { class: 'qr-box' }, h('span', { class: 'muted' }, 'QRコードを作っています…'));
   loadQr().then((qrcode) => {
     const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
@@ -90,8 +92,8 @@ function shareDialog(g) {
   }).catch(() => qrBox.replaceChildren(h('span', { class: 'muted' }, 'QRコードは作れませんでした(URLのコピーは使えます)')));
   const input = h('input', { type: 'text', readonly: true, value: url, onClick: (e) => e.target.select() });
   modal({
-    title: '🔗 このゲームを友達に教える',
-    body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, '「' + g.title + '」のURLです。QRコードを友達のカメラで読み取ってもOK。'), input, qrBox),
+    title: roomCode ? '🔗 友達を部屋にさそう' : '🔗 このゲームを友達に教える',
+    body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, roomCode ? '合言葉は ' + roomCode + ' です。このURLを開くと、合言葉が入った状態で始まります。' : '「' + g.title + '」のURLです。QRコードを友達のカメラで読み取ってもOK。'), input, qrBox),
     buttons: [
       { label: 'とじる' },
       ...(navigator.share ? [{ label: '📤 送る', onClick: () => { navigator.share({ title: g.title, url }).catch(() => {}); } }] : []),
@@ -106,7 +108,7 @@ function stripFences(text) {
   const m = text.match(/```[a-zA-Z]*\s*\n([\s\S]*?)\n?```/);
   return m ? m[1] : text;
 }
-function checkHtml(src, scoreMode) {
+function checkHtml(src, scoreMode, multiOn) {
   const out = [];
   if (!src.trim()) return out;
   if (/```/.test(src)) out.push({ kind: 'warn', text: '「```」という記号が入っています。投稿するときに自動で取り除きます。' });
@@ -123,6 +125,9 @@ function checkHtml(src, scoreMode) {
   if (local.length) out.push({ kind: 'err', text: '別ファイルを読み込んでいます(' + local.slice(0, 3).join(', ') + ')。このサイトでは表示されません。Claudeに「1つのHTMLファイルにまとめて」と頼んでね。' });
   if (/\b(?:src|href)\s*=\s*["']http:\/\//i.test(body)) out.push({ kind: 'warn', text: 'http:// から始まる読み込みがあります。https:// でないと表示されないことがあります。' });
   if (scoreMode && scoreMode !== 'none' && !/GameHub/.test(body)) out.push({ kind: 'warn', text: 'ハイスコアを選んでいますが、コードに GameHub.submitScore がありません。点数は記録されません。' });
+  const usesRoom = /GameHub\.room/.test(body);
+  if (usesRoom && !multiOn) out.push({ kind: 'warn', text: 'コードに GameHub.room(対戦)が入っています。下の「👥 対戦ゲーム」にチェックを入れてね。' });
+  if (multiOn && !usesRoom) out.push({ kind: 'warn', text: '「対戦ゲーム」にチェックがありますが、コードに GameHub.room がありません。対戦のゲームではないなら、チェックを外してね。' });
   if (!out.length) out.push({ kind: 'ok', text: '✓ 問題は見つかりませんでした(「プレビューで試す」で動くか確認してね)' });
   return out;
 }
@@ -267,15 +272,15 @@ export async function viewGame(id) {
     } catch (e) { toast(e.message, 'err'); }
   };
 
-  const start = async () => {
+  const start = async (liveRoom = null) => {
     playBtn.disabled = true;
     playBtn.classList.add('busy');
     try {
       let src = '';
       if (g.type === 'html') src = await api.getSource(g);
       else if (!/^https:\/\//i.test(g.url || '')) throw new Error('このゲームのURLは安全ではないので開けません');
-      player = createPlayer(g, src, { onScore });
-      countPlay(g.id);
+      player = createPlayer(g, src, { onScore, room: liveRoom });
+      if (!liveRoom || liveRoom.isHost) countPlay(g.id);
       stage.replaceChildren(player.el);
       let paused = false;
       const pauseBtn = h('button', { class: 'btn', type: 'button', onClick: () => {
@@ -283,16 +288,112 @@ export async function viewGame(id) {
         pauseBtn.textContent = paused ? '▶ さいかい' : '⏸ 一時停止';
       } }, '⏸ 一時停止');
       bar.replaceChildren(
-        player.supportsPause ? pauseBtn : null,
+        player.supportsPause && !liveRoom ? pauseBtn : null,
         h('button', { class: 'btn', type: 'button', onClick: () => player.toggleFullscreen() }, '⛶ 全画面'),
-        h('button', { class: 'btn', type: 'button', onClick: () => { paused = false; pauseBtn.textContent = '⏸ 一時停止'; player.reload(); } }, '↻ はじめから'),
+        liveRoom
+          ? h('button', { class: 'btn', type: 'button', onClick: async () => { if (!confirm('部屋を出ますか?(ほかの人のゲームも終わります)')) return; if (player) { player.destroy(); player = null; } bar.replaceChildren(); await leaveRoom(); showEntry(); } }, '🚪 部屋を出る')
+          : h('button', { class: 'btn', type: 'button', onClick: () => { paused = false; pauseBtn.textContent = '⏸ 一時停止'; player.reload(); } }, '↻ はじめから'),
         g.type === 'url' ? h('a', { class: 'btn', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, '↗ 別のタブで開く') : null);
     } catch (e) {
       playBtn.disabled = false; playBtn.classList.remove('busy');
       toast(e.message, 'err');
     }
   };
-  playBtn.addEventListener('click', start);
+  playBtn.addEventListener('click', () => start());
+
+  // --- 対戦(部屋): 部屋をつくる / 合言葉で入る → ロビー → スタート ---
+  const multi = g.multi && g.type === 'html' ? { min: 2, max: Math.min(8, Math.max(2, Number(g.multi.max) || 2)) } : null;
+  let room = null;
+  let roomOffs = [];
+  const leaveRoom = async () => {
+    roomOffs.forEach((off) => off()); roomOffs = [];
+    if (room) { const r = room; room = null; try { await r.leave(); } catch { /* ignore */ } }
+  };
+  const roomName = () => state.me.displayName || state.me.username || 'ゲスト';
+  const watchRoom = () => {
+    roomOffs.push(room.on('status', (s) => {
+      if (s === 'playing') { if (!player) { stage.classList.remove('lobby-mode'); start(room); } }
+      else if (s === 'closed') {
+        if (player) { player.destroy(); player = null; }
+        bar.replaceChildren();
+        leaveRoom().then(() => { toast('部屋が終わりました'); showEntry(); });
+      }
+    }));
+    roomOffs.push(room.on('linkfail', ({ pid, wasOpen }) => {
+      const n = ((room && room.members.find((m) => m.pid === pid)) || {}).name || '友達';
+      toast(wasOpen ? n + 'さんとの接続が切れました' : n + 'さんとつながりませんでした(回線の相性かも)', 'err');
+    }));
+  };
+  function showLobby() {
+    stage.classList.add('lobby-mode');
+    const list = h('div', { class: 'members' });
+    const hint = h('p', { class: 'muted center' });
+    const startBtn = h('button', { class: 'btn primary big', type: 'button', onClick: async () => {
+      startBtn.disabled = true;
+      try { await room.start(); } catch (e) { toast(e.message, 'err'); paint(); }
+    } }, '▶ スタート');
+    const paint = () => {
+      if (!room) return;
+      list.replaceChildren(...room.members.map((m, i) => {
+        const st = room.stateOf(m.pid);
+        return h('div', { class: 'row member' },
+          h('b', {}, m.name + (m.pid === room.me.pid ? '(あなた)' : '')), i === 0 ? h('span', { class: 'badge' }, 'ホスト') : null,
+          h('span', { class: 'spacer' }),
+          h('span', { class: 'conn ' + st }, st === 'open' ? '✓ つながった' : st === 'closed' ? '× つながらなかった' : '… つないでいます'));
+      }));
+      const n = room.members.length;
+      const bad = room.members.some((m) => room.stateOf(m.pid) === 'closed');
+      const ok = room.isHost && n >= multi.min && n <= multi.max && room.allConnected();
+      startBtn.hidden = !room.isHost;
+      startBtn.disabled = !ok;
+      hint.textContent = bad ? 'つながらなかった人がいます。いったん部屋を出て、作り直してみてね(別の Wi-Fi だとつながらないことがあります)'
+        : !room.isHost ? 'ホストがスタートするのを待っています…'
+        : n < multi.min ? '友達が入るのを待っています…(合言葉を教えてね)'
+        : ok ? '全員つながりました! スタートできます' : 'つないでいます…(数秒かかります)';
+    };
+    roomOffs.push(room.on('members', paint));
+    paint();
+    stage.replaceChildren(h('div', { class: 'lobby' },
+      h('p', { class: 'muted center' }, '合言葉(友達にこれを教えてね)'),
+      h('div', { class: 'room-code' }, room.code),
+      h('div', { class: 'row wrap center' }, h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g, room.code) }, '🔗 URL・QRでさそう')),
+      list, hint,
+      h('div', { class: 'row wrap center' }, startBtn,
+        h('button', { class: 'btn ghost', type: 'button', onClick: async () => { await leaveRoom(); showEntry(); } }, '部屋を出る'))));
+  }
+  function showEntry() {
+    stage.classList.add('lobby-mode');
+    if (!state.me) {
+      stage.replaceChildren(h('div', { class: 'lobby' },
+        h('h3', { class: 'center' }, '👥 みんなで対戦するゲーム'),
+        h('p', { class: 'muted center' }, '対戦するには、ログインが必要です。'),
+        h('div', { class: 'row center' }, h('a', { class: 'btn primary big', href: loginUrl(location.hash) }, 'ログイン・登録'))));
+      return;
+    }
+    const prefill = (new URLSearchParams((location.hash.split('?')[1] || ''))).get('room') || '';
+    const codeInput = h('input', { type: 'text', class: 'code-input', maxLength: 4, placeholder: 'ABCD', autocapitalize: 'characters', autocomplete: 'off', value: prefill.toUpperCase().slice(0, 4) });
+    const makeBtn = h('button', { class: 'btn primary big', type: 'button' }, '🏠 部屋をつくる');
+    const joinBtn = h('button', { class: 'btn big', type: 'button' }, '🔑 入る');
+    const guard = (btn, fn) => async () => {
+      btn.disabled = true;
+      try { await fn(); } catch (e) { toast(e.message, 'err'); if (room) await leaveRoom(); }
+      btn.disabled = false;
+    };
+    makeBtn.addEventListener('click', guard(makeBtn, async () => {
+      room = await hostRoom({ game: g, uid: state.me.uid, name: roomName(), max: multi.max });
+      watchRoom(); showLobby();
+    }));
+    joinBtn.addEventListener('click', guard(joinBtn, async () => {
+      room = await joinRoom({ code: codeInput.value, game: g, uid: state.me.uid, name: roomName() });
+      watchRoom(); showLobby();
+    }));
+    stage.replaceChildren(h('div', { class: 'lobby' },
+      h('h3', { class: 'center' }, '👥 みんなで対戦 (' + (multi.min === multi.max ? multi.max + '人' : multi.min + '〜' + multi.max + '人') + ')'),
+      h('p', { class: 'muted center' }, '1人が「部屋をつくる」→ 友達は合言葉を入れて「入る」→ 全員つながったらスタート!'),
+      h('div', { class: 'row center' }, makeBtn),
+      h('div', { class: 'row center wrap' }, codeInput, joinBtn)));
+  }
+  if (multi) showEntry();
 
   // --- いいね ---
   let likeCount = g.likeCount || 0, liked = false;
@@ -397,6 +498,7 @@ export async function viewGame(id) {
       g.hidden ? h('p', { class: 'badge warn' }, '非表示中(あなたと管理者だけに見えています)') : null,
       h('a', { class: 'author', href: '#/user/' + g.authorUid }, avatar(g.authorAvatar), h('span', {}, g.authorName), h('span', { class: 'muted' }, ' ・ ' + fmtDate(g.createdAt))),
       h('div', { class: 'badges' },
+        g.multi ? h('span', { class: 'badge multi' }, '👥 対戦 ' + (g.multi.max || 2) + '人まで') : null,
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d) + 'OK'))),
       stampBox,
@@ -410,7 +512,7 @@ export async function viewGame(id) {
 
   loadComments().catch(() => {});
   renderRanking().catch(() => {});
-  return { el, title: g.title, cleanup: () => { if (player) player.destroy(); } };
+  return { el, title: g.title, cleanup: () => { if (player) player.destroy(); leaveRoom(); } };
 }
 
 // ---------- 投稿 / 編集 ----------
@@ -445,13 +547,18 @@ export async function viewEditor({ id = null, parentId = null }) {
   const code = h('textarea', { class: 'code', rows: 12, spellcheck: false, placeholder: 'ここにゲームのHTMLを貼り付け(<!doctype html> から </html> まで)' });
   const urlInput = h('input', { type: 'url', value: game && game.type === 'url' ? game.url : '', placeholder: 'https://example.com/my-game/' });
   const codeInfo = h('span', { class: 'muted' });
+  const multiChk = h('input', { type: 'checkbox', checked: !!(game && game.multi) });
+  const multiMax = h('select', {}, [2, 3, 4, 6].map((n) => h('option', { value: String(n), selected: game && game.multi ? Number(game.multi.max) === n : n === 2 }, n + '人まで')));
+  let multiTouched = false;
+  multiChk.addEventListener('change', () => { multiTouched = true; paintChecks(); });
   const checkBox = h('div', { class: 'checks' });
   const paintChecks = () => {
-    const list = code.disabled ? [] : checkHtml(code.value, scoreSel.value);
+    const list = code.disabled ? [] : checkHtml(code.value, scoreSel.value, multiChk.checked);
     checkBox.replaceChildren(...list.map((c) => h('p', { class: 'check-' + c.kind }, (c.kind === 'err' ? '⛔ ' : c.kind === 'warn' ? '⚠️ ' : '') + c.text)));
   };
   let checkTimer = null;
   const updInfo = () => {
+    if (!multiTouched && !code.disabled && /GameHub\.room/.test(code.value)) multiChk.checked = true; // 対戦のコードなら自動でチェック
     codeInfo.textContent = code.value.length.toLocaleString() + ' / ' + LIMITS.sourceChars.toLocaleString() + ' 文字';
     clearTimeout(checkTimer); checkTimer = setTimeout(paintChecks, 300);
   };
@@ -564,6 +671,7 @@ export async function viewEditor({ id = null, parentId = null }) {
     const meta = {
       title: t, description: desc.value.trim(), type: f.mode, url: '', devices: [...f.devices], genre: genre.value,
       controls: controls.value.trim(), scoreMode: scoreSel.value,
+      multi: f.mode === 'html' && multiChk.checked ? { min: 2, max: Number(multiMax.value) } : null,
       thumb: f.thumb || defaultThumb(t, f.seed),
       parentId: game ? game.parentId || '' : parent ? parent.id : '',
       parentTitle: game ? game.parentTitle || '' : parent ? parent.title : '',
@@ -598,6 +706,8 @@ export async function viewEditor({ id = null, parentId = null }) {
       h('label', {}, '説明', desc),
       h('label', {}, 'あそびかた(操作方法)', controls),
       h('div', { class: 'two' }, h('label', {}, 'ジャンル', genre), h('label', {}, 'ハイスコア', scoreSel)),
+      h('label', { class: 'row wrap multi-row' }, multiChk, h('span', {}, '👥 対戦ゲーム(友達と同時に遊ぶ)'), multiMax,
+        h('span', { class: 'muted' }, 'コードに GameHub.room を使うゲーム用(HTMLの貼り付けのみ)')),
       h('div', {}, h('div', { class: 'lbl' }, 'どの端末で遊べる?'), h('div', { class: 'row wrap' }, devBoxes))),
     h('section', { class: 'panel stack' },
       h('h3', {}, '③ サムネイル(一覧に出る画像)'),
@@ -788,7 +898,37 @@ const CLAUDE_PROMPT = `このゲームを、ゲーム投稿サイトに載せら
 
 整えたHTML全体を、説明を付けずに1つのコードブロックで出力してください。`;
 
+const MULTI_PROMPT = `このゲームを、ゲーム投稿サイトの「オンライン対戦」に対応させてください。
+同じ部屋に入った友達(2〜4人)の端末どうしで、同時に遊べるようにします。
+
+使える API(HTMLの中でそのまま使える。外部ライブラリは不要):
+- GameHub.room.onReady(function(info){ ... })
+    部屋の準備ができたら呼ばれる。info.players = [{id, name, index, isHost, connected}, ...](参加者全員、index は 0 から)、info.me = 自分、info.isHost = 自分が部屋のホストか
+- GameHub.room.send(データ)  … 自分以外の全員に送る(確実に届く。開始の合図・結果など)
+- GameHub.room.sendFast(データ) … 全員に送る(速い代わりに、たまに欠ける。位置など毎フレーム送る情報向け)
+- どちらも第2引数に相手の id を渡すと、その人だけに送れる
+- GameHub.room.onMessage(function(from, データ){ ... })  … 受け取る(from は送った人の id)
+- GameHub.room.onPlayers(function(players){ ... })  … 誰かが抜けたとき(connected が false になる)などに呼ばれる
+
+作り方のルール:
+1. 送るデータは、数値・文字列・配列・オブジェクト(JSONにできるもの)。1回のデータは小さく(数百バイトまで)
+2. 開始の合図は info.isHost の人(ホスト)だけが send して、全員が同じタイミングで始まるようにする
+3. 動きの情報は、1秒に10〜20回くらいまでにして、自分の画面では待たずに先に動かす(相手の動きは受け取った値に向かってなめらかに補間する)
+4. 勝ち負けは、各自が自分の結果を send して、全員分がそろったら表示する
+5. 誰かが切断したとき(connected: false)も、ゲームが固まらないようにする
+6. GameHub.room が無い(undefined)ときは「このゲームは対戦用です。ゲームのページから部屋に入ってね」と表示する
+7. これまでの条件(1つのHTMLで完結、タッチ操作対応、viewport設定など)もすべて守る
+
+整えたHTML全体を、説明を付けずに1つのコードブロックで出力してください。`;
+
 export async function viewGuide() {
+  const copyMulti = h('button', { class: 'btn primary', type: 'button', onClick: async () => { toast((await copyText(MULTI_PROMPT)) ? 'コピーしました' : 'コピーできませんでした', 'ok'); } }, '📋 対戦用の文章をコピー');
+  const copySample = h('button', { class: 'btn', type: 'button', onClick: async () => {
+    try {
+      const t = await (await fetch('samples/versus-tap.html')).text();
+      toast((await copyText(t)) ? 'サンプルのコードをコピーしました' : 'コピーできませんでした', 'ok');
+    } catch { toast('サンプルを読み込めませんでした', 'err'); }
+  } }, '📋 対戦サンプルのコードをコピー');
   const copyBtn = h('button', { class: 'btn primary', type: 'button', onClick: async () => { toast((await copyText(CLAUDE_PROMPT)) ? 'コピーしました' : 'コピーできませんでした', 'ok'); } }, '📋 コピーする');
   const snippet = `// ゲームオーバーのときに呼ぶだけ
 if (window.GameHub) GameHub.submitScore(score);`;
@@ -807,7 +947,13 @@ if (window.GameHub) GameHub.submitScore(score);`;
       h('p', {}, '投稿画面で「ハイスコア」を選んで、ゲームの中から点数を送ります。'),
       h('pre', { class: 'codeblock' }, snippet),
       h('p', { class: 'muted' }, 'ログインして遊んでいる人のベストスコアだけが記録されます。')),
-    h('section', { class: 'panel stack' }, h('h3', {}, '4. 知っておくといいこと'),
+    h('section', { class: 'panel stack' }, h('h3', {}, '4. 友達と対戦できるゲームを作りたいとき 👥'),
+      h('p', {}, '同じ部屋に入った友達と、別々の端末で同時に遊べるゲームを作れます。ゲームの動きは、端末どうしが直接やりとりします。'),
+      h('p', { class: 'muted' }, '遊ぶ流れ: ゲームのページで「部屋をつくる」→ 友達が合言葉(またはQR)で入る → 全員つながったらスタート。'),
+      h('p', { class: 'muted' }, '作るとき: 下の文章を、ゲームを作った Claude に貼ると、対戦に対応した形にしてくれます。投稿の画面で「👥 対戦ゲーム」にチェックを入れて投稿します(コードに GameHub.room があれば自動でチェックが入ります)。'),
+      h('pre', { class: 'codeblock' }, MULTI_PROMPT), h('div', { class: 'row wrap' }, copyMulti, copySample),
+      h('p', { class: 'muted' }, 'ログインした人だけが対戦に参加できます。学校や会社などの回線では、つながらないことがあります。')),
+    h('section', { class: 'panel stack' }, h('h3', {}, '5. 知っておくといいこと'),
       h('ul', {},
         h('li', {}, 'ゲームはサイトから隔離された小さな枠の中で動きます。そのため、ほかのサイトへの書き込みやログイン情報の読み取りはできません。'),
         h('li', {}, 'ゲームのデータ保存(localStorage)は、遊ぶたびにリセットされます。'),
