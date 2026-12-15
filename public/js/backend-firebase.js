@@ -178,7 +178,7 @@ const backend = {
     await b.commit();
   }),
   deleteGame: wrap(async (id) => {
-    for (const sub of ['chunks', 'comments', 'likes', 'scores']) {
+    for (const sub of ['chunks', 'comments', 'likes', 'scores', 'reactions']) {
       const s = await getDocs(collection(db, 'games', id, sub));
       for (let i = 0; i < s.docs.length; i += 400) {
         const b = writeBatch(db);
@@ -188,6 +188,29 @@ const backend = {
     }
     await deleteDoc(doc(db, 'games', id));
   }),
+  // ---- スタンプ(リアクション) ----
+  reactions: wrap(async (id) => {
+    const s = await getDocs(query(collection(db, 'games', id, 'reactions'), limit(500)));
+    const counts = {};
+    let mine = null;
+    s.docs.forEach((d) => {
+      const t = d.data().type;
+      counts[t] = (counts[t] || 0) + 1;
+      if (auth.currentUser && d.id === auth.currentUser.uid) mine = t;
+    });
+    return { counts, mine };
+  }),
+  setReaction: wrap(async (id, type) => {
+    const uid = auth.currentUser && auth.currentUser.uid;
+    if (!uid) throw new Error('ログインが必要です');
+    const ref = doc(db, 'games', id, 'reactions', uid);
+    if (type) await setDoc(ref, { uid, type, at: now() }); else await deleteDoc(ref);
+  }),
+  listUsers: wrap(async () => {
+    const s = await getDocs(query(collection(db, 'users'), limit(300)));
+    return s.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }),
+
   // 遊ばれた回数(ログインしていなくても +1 できる)
   addPlay: wrap(async (id) => { await updateDoc(doc(db, 'games', id), { playCount: increment(1) }); }),
   setHidden: wrap(async (id, hidden) => { await updateDoc(doc(db, 'games', id), { hidden: !!hidden }); }),

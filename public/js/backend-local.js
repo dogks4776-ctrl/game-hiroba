@@ -135,6 +135,7 @@ const backend = {
     if (!g) return;
     need(g.authorUid === u.uid || u.isAdmin, '削除できるのは投稿した人と管理者だけです');
     delete S.games[id]; delete S.src[id]; delete S.likes[id]; delete S.comments[id]; delete S.scores[id];
+    if (S.reactions) delete S.reactions[id];
     persist();
   },
   async setHidden(id, hidden) {
@@ -194,6 +195,21 @@ const backend = {
     persist();
     return better;
   },
+  async reactions(id) {
+    const r = (S.reactions && S.reactions[id]) || {};
+    const u = currentUser();
+    const counts = {};
+    Object.values(r).forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+    return { counts, mine: u ? r[u.uid] || null : null };
+  },
+  async setReaction(id, type) {
+    const u = me();
+    S.reactions = S.reactions || {};
+    S.reactions[id] = S.reactions[id] || {};
+    if (type) S.reactions[id][u.uid] = type; else delete S.reactions[id][u.uid];
+    persist();
+  },
+  async listUsers() { return Object.entries(S.users).map(([uid, u]) => ({ uid, ...clone(u) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); },
   async addPlay(id) { const g = S.games[id]; if (g) { g.playCount = (g.playCount || 0) + 1; persist(); } },
   async topScores(gameId, mode) {
     const arr = Object.values(S.scores[gameId] || {}).map(clone);

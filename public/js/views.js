@@ -308,6 +308,28 @@ export async function viewGame(id) {
     likeBtn.disabled = false;
   });
 
+  // --- スタンプ ---
+  const STAMPS = [['fun', '😆', 'おもしろい'], ['hard', '😵', 'むずい'], ['cute', '🥰', 'かわいい'], ['wow', '🤩', 'すごい']];
+  let rx = { counts: {}, mine: null };
+  const stampBox = h('div', { class: 'row wrap stamps' });
+  const paintStamps = () => {
+    stampBox.replaceChildren(...STAMPS.map(([key, emoji, label]) => h('button', {
+      class: 'btn stamp' + (rx.mine === key ? ' on' : ''), type: 'button', title: label,
+      onClick: async () => {
+        if (!state.me) return loginPrompt('スタンプを押すにはログインしてね');
+        const next = rx.mine === key ? null : key;
+        try {
+          await api.setReaction(g.id, next);
+          if (rx.mine) rx.counts[rx.mine] = Math.max(0, (rx.counts[rx.mine] || 1) - 1);
+          if (next) rx.counts[next] = (rx.counts[next] || 0) + 1;
+          rx.mine = next; paintStamps();
+        } catch (e) { toast(e.message, 'err'); }
+      },
+    }, emoji + ' ' + label + ' ' + (rx.counts[key] || 0))));
+  };
+  paintStamps();
+  api.reactions(g.id).then((r) => { rx = r; paintStamps(); }).catch(() => {});
+
   // --- 操作ボタン類 ---
   const actions = h('div', { class: 'row wrap' },
     likeBtn,
@@ -377,6 +399,7 @@ export async function viewGame(id) {
       h('div', { class: 'badges' },
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d) + 'OK'))),
+      stampBox,
       h('p', { class: 'muted' }, '▶ ' + (g.playCount || 0) + '回 あそばれた ・ ♥ ' + (g.likeCount || 0)),
       g.description ? h('p', { class: 'desc' }, g.description) : null,
       g.controls ? h('div', { class: 'panel' }, h('h3', {}, '🕹 あそびかた'), h('p', {}, g.controls)) : null,
@@ -700,7 +723,7 @@ export async function viewAdmin() {
       h('div', { class: 'panel' }, h('p', {}, 'このページは管理者だけが使えます。'),
         h('p', { class: 'muted' }, '管理者になるには、README の「管理者になる」の手順で、Firebase の管理画面から自分のIDを登録します。'))) };
   }
-  const [reports, games] = await Promise.all([api.listReports(), api.listGames()]);
+  const [reports, games, users] = await Promise.all([api.listReports(), api.listGames(), api.listUsers().catch(() => [])]);
   const byId = new Map(games.map((g) => [g.id, g]));
   const reportsBox = h('div', { class: 'stack' });
   const gamesBox = h('div', { class: 'stack' });
@@ -740,7 +763,13 @@ export async function viewAdmin() {
   renderReports(); renderGames();
   return { title: '管理', el: h('div', { class: 'page' }, h('h1', {}, '管理'),
     h('section', {}, h('h2', {}, '🚩 通報 (' + reports.length + ')'), reportsBox),
-    h('section', {}, h('h2', {}, 'すべてのゲーム'), gamesBox)) };
+    h('section', {}, h('h2', {}, 'すべてのゲーム'), gamesBox),
+    h('section', {}, h('h2', {}, '👥 ユーザー (' + users.length + '人)'),
+      h('p', { class: 'muted' }, 'パスワードを忘れた友達がいたら、ここで「ユーザー名」を確認して、README の手順で再発行します。'),
+      h('div', { class: 'stack' }, users.map((u) => h('div', { class: 'row admin-row' },
+        avatar(u.avatar, 'sm'), h('b', {}, u.displayName), h('span', { class: 'muted' }, '@' + u.username),
+        h('span', { class: 'spacer' }), h('span', { class: 'muted' }, fmtDate(u.createdAt)),
+        h('a', { class: 'btn small', href: '#/user/' + u.uid }, 'ページ')))))) };
 }
 
 // ---------- 投稿ガイド ----------

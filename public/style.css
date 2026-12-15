@@ -221,3 +221,36 @@ blockquote { margin: .4rem 0; padding: .3rem .8rem; border-left: 3px solid var(-
 /* 人気の棚・ランキング強調 */
 .shelf-title { font-size: 1.1rem; margin: 1.2rem 0 0; }
 .rank li.me { background: rgba(255, 107, 138, .15); border-radius: 8px; padding: .15rem .3rem; }
+
+/* スタンプ */
+.stamps { gap: .4rem; }
+.btn.stamp { padding: .3rem .65rem; font-size: .85rem; }
+.btn.stamp.on { background: #3a2a63; border-color: var(--accent2); color: #fff; }
+
+/* 明るい見た目 */
+:root[data-theme="light"] {
+  --bg: #f4f5ff; --bg2: #ffffff; --panel: #ffffff; --line: #d5d9f2;
+  --text: #1c1f3f; --muted: #5d6390; --accent: #e5367f; --accent2: #c58a00; --blue: #2f5fe0;
+  --ok: #138a5b; --danger: #d9304a; --warn: #b36b00;
+  color-scheme: light;
+}
+:root[data-theme="light"] body { background: radial-gradient(1200px 600px at 10% -10%, #e6dcff 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, #ffe0ee 0%, transparent 55%), var(--bg); background-attachment: fixed; }
+:root[data-theme="light"] .btn:hover { background: #eef0ff; }
+:root[data-theme="light"] .btn.danger { background: #ffe9ed; border-color: #f0b3bd; color: #a8203a; }
+:root[data-theme="light"] .btn.like.on { background: #ffe3ef; }
+:root[data-theme="light"] .btn.stamp.on { background: #efe3ff; color: var(--text); }
+:root[data-theme="light"] input, :root[data-theme="light"] textarea, :root[data-theme="light"] select { background: #fff; }
+:root[data-theme="light"] .chip.on { background: #dfe6ff; color: var(--text); }
+:root[data-theme="light"] .badge { background: #e8eaff; color: #3b4080; }
+:root[data-theme="light"] .badge.genre { background: #f0e4ff; color: #5a2e96; }
+:root[data-theme="light"] .badge.warn { background: #fff0d0; color: #8a5200; }
+:root[data-theme="light"] .avatar { background: #e8eaff; }
+:root[data-theme="light"] .avatar-pick.on { background: #ffe3f0; }
+:root[data-theme="light"] .codeblock { background: #f1f2fb; }
+:root[data-theme="light"] .hero { background: linear-gradient(135deg, #ffd9ea, #dcd8ff); }
+:root[data-theme="light"] .check-err { color: #c0213a; }
+:root[data-theme="light"] .check-warn { color: #9a6100; }
+:root[data-theme="light"] .check-ok { color: #138a5b; }
+:root[data-theme="light"] .rank li.me { background: rgba(229, 54, 127, .12); }
+:root[data-theme="light"] #header { background: rgba(255, 255, 255, .88); }
+:root[data-theme="light"] .toast { background: #343a8a; }

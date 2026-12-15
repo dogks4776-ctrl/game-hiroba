@@ -27,7 +27,13 @@ function drawHeader() {
   const banner = document.getElementById('demo-banner');
   banner.hidden = !isDemo;
   if (isDemo) banner.textContent = '🧪 デモモード: データはこのブラウザの中だけに保存されます。公開するには README の手順で Firebase を設定してください。';
-  footer.textContent = siteName + ' ・ みんなでつくるゲームのひろば';
+  const themeBtn = h('button', { class: 'link', type: 'button', onClick: () => {
+    const now = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = now;
+    try { localStorage.setItem('gh_theme', now); } catch { /* ignore */ }
+    drawHeader();
+  } }, document.documentElement.dataset.theme === 'light' ? '🌙 暗い見た目にする' : '☀️ 明るい見た目にする');
+  footer.replaceChildren(siteName + ' ・ みんなでつくるゲームのひろば ・ ', themeBtn);
 }
 
 function parse() {
