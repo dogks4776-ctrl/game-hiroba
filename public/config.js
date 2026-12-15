@@ -8,8 +8,8 @@
 export const siteName = 'ゲーム広場';
 
 export const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyBULhcdsUKfEdKm_n0So0Qe_iPRJXxvJV8',
+  authDomain: 'game-hiroba-e6cd8.firebaseapp.com',
+  projectId: 'game-hiroba-e6cd8',
+  appId: '1:89389975626:web:5287079f6db6652472beb3',
 };
