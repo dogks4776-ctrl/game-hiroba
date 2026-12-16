@@ -5,6 +5,7 @@
 //   (友達には見えません。メールは送られません)
 // ・ゲームのHTMLは Firestore に分割して保存します(Storage は使わない = カード登録不要)
 import { firebaseConfig } from '../config.js';
+import { normName, cleanDisplay, nameProblem, isLegacyName, sha256hex, NAME_MAX } from './util.js';
 
 const V = '10.14.1';
 const base = `https://www.gstatic.com/firebasejs/${V}/`;
@@ -28,6 +29,13 @@ const db = getFirestore(app);
 
 const EMAIL_DOMAIN = 'gamehub-user.example';
 const toEmail = (u) => `${u}@${EMAIL_DOMAIN}`;
+// 内部のログインIDを作る。半角英数字の名前は昔のまま、それ以外(日本語など)は名前から作った英数字のIDにする
+async function emailsFor(raw) {
+  const n = normName(raw);
+  const hashed = toEmail('h' + (await sha256hex('gamehub:' + n)).slice(0, 48));
+  return isLegacyName(n) ? [toEmail(n), hashed] : [hashed];
+}
+let pendingProfile = null; // 登録した直後に作るプロフィール(入力された名前)
 const CHUNK = 200000; // 1回に保存する文字数(Firestoreは1件1MBまで)
 const pad = (n) => String(n).padStart(3, '0');
 const now = () => Date.now();
@@ -64,8 +72,9 @@ function ensureProfile(fbUser) {
       const ref = doc(db, 'users', uid);
       let snap = await getDoc(ref);
       if (!snap.exists()) {
-        const username = (fbUser.email || '').split('@')[0];
-        await setDoc(ref, { username, displayName: username, bio: '', avatar: '🎮', createdAt: now() });
+        const username = (pendingProfile && pendingProfile.email === fbUser.email ? pendingProfile.username : (fbUser.email || '').split('@')[0]);
+        const displayName = (pendingProfile && pendingProfile.email === fbUser.email ? pendingProfile.displayName : username);
+        await setDoc(ref, { username, displayName, bio: '', avatar: '🎮', createdAt: now() });
         snap = await getDoc(ref);
       }
       let isAdmin = false;
@@ -90,14 +99,29 @@ const backend = {
   currentUser: () => current,
 
   signUp: wrap(async (username, password) => {
-    if (!/^[a-z0-9_]{3,16}$/.test(username)) throw new Error('ユーザー名は半角英数字と _ で3〜16文字にしてください');
+    const problem = nameProblem(username);
+    if (problem) throw new Error(problem);
     if (password.length < 6) throw new Error('パスワードは6文字以上にしてください');
-    const cred = await createUserWithEmailAndPassword(auth, toEmail(username), password);
+    const n = normName(username);
+    const emails = await emailsFor(username);
+    const mail = emails[0]; // 半角英数字の名前なら昔の形、それ以外は新しい形
+    pendingProfile = { email: mail, username: n, displayName: cleanDisplay(username).slice(0, NAME_MAX) };
+    const cred = await createUserWithEmailAndPassword(auth, mail, password);
     current = await ensureProfile(cred.user);
     return current;
   }),
   signIn: wrap(async (username, password) => {
-    const cred = await signInWithEmailAndPassword(auth, toEmail(username), password);
+    const problem = nameProblem(username);
+    if (problem) throw new Error(problem);
+    let cred = null;
+    let lastErr = null;
+    for (const email of await emailsFor(username)) {
+      try { cred = await signInWithEmailAndPassword(auth, email, password); break; } catch (e) {
+        lastErr = e;
+        if (!['auth/invalid-credential', 'auth/user-not-found', 'auth/invalid-email'].includes(e && e.code)) throw e;
+      }
+    }
+    if (!cred) throw lastErr;
     current = await ensureProfile(cred.user);
     return current;
   }),

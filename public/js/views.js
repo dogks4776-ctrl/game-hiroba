@@ -8,7 +8,7 @@ import { state, go, loginUrl } from './state.js';
 import { createPlayer } from './sandbox.js';
 import { hostRoom, joinRoom } from './room.js';
 import {
-  h, GENRES, DEVICES, AVATARS, LIMITS, validUsername, fmtDate, toast, copyText, fileToText,
+  h, GENRES, DEVICES, AVATARS, LIMITS, nameProblem, fmtDate, toast, copyText, fileToText,
   imageFileToThumb, normalizeThumb, defaultThumb,
 } from './util.js';
 
@@ -742,11 +742,14 @@ export async function viewEditor({ id = null, parentId = null }) {
 export async function viewLogin(params) {
   const next = params.get('next') || '#/';
   let mode = params.get('tab') === 'signup' ? 'signup' : 'login';
-  const user = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: false, maxLength: 16, placeholder: 'ユーザー名(半角英数字)' });
+  const user = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: false, maxLength: 40, placeholder: 'なまえ(日本語もOK)' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'パスワード(6文字以上)' });
   const pw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'パスワードをもう一度' });
   const pw2Label = h('label', {}, 'パスワード(確認)', pw2);
   const hint = h('p', { class: 'muted' });
+  const nameNote = h('p', { class: 'field-note' });
+  const errBox = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const showErr = (t) => { errBox.textContent = t || ''; errBox.hidden = !t; };
   const submit = h('button', { class: 'btn primary big', type: 'submit' });
   const tabL = h('button', { class: 'tab', type: 'button', onClick: () => set('login') }, 'ログイン');
   const tabS = h('button', { class: 'tab', type: 'button', onClick: () => set('signup') }, '新規登録');
@@ -754,24 +757,29 @@ export async function viewLogin(params) {
     mode = m;
     tabL.classList.toggle('on', m === 'login'); tabS.classList.toggle('on', m === 'signup');
     pw2Label.hidden = m === 'login';
+    showErr('');
+    nameNote.textContent = m === 'login' ? '登録したときの名前を入れてね。' : '好きな名前で登録できます(日本語・英語・記号OK、20文字まで)。大文字と小文字、全角と半角は同じ名前として扱います。';
     pw.autocomplete = m === 'login' ? 'current-password' : 'new-password';
     submit.textContent = m === 'login' ? 'ログイン' : '登録してはじめる';
     hint.textContent = m === 'login'
       ? 'パスワードを忘れたときは、サイトの管理者に連絡してね(新しいパスワードを作ってもらえます)。'
-      : 'メールアドレスは不要です。ユーザー名とパスワードを忘れないようにメモしておこう。ユーザー名はあとから変えられません。';
+      : 'メールアドレスは不要です。ユーザー名とパスワードを忘れないようにメモしておこう。ユーザー名はあとから変えられません(表示する名前は、あとで設定から変えられます)。';
   };
   const form = h('form', { class: 'stack form', onSubmit: async (e) => {
     e.preventDefault();
-    const u = user.value.trim().toLowerCase();
-    if (!validUsername(u)) return toast('ユーザー名は半角の英数字と _ で3〜16文字にしてね', 'err');
-    if (mode === 'signup' && pw.value !== pw2.value) return toast('確認用のパスワードが合っていません', 'err');
+    const u = user.value;
+    showErr('');
+    const np = nameProblem(u);
+    if (np) { showErr(np); user.focus(); return; }
+    if (mode === 'signup' && pw.value.length < 6) { showErr('パスワードは6文字以上にしてください(いまは' + pw.value.length + '文字)'); pw.focus(); return; }
+    if (mode === 'signup' && pw.value !== pw2.value) { showErr('確認用のパスワードが、1つ目と合っていません'); pw2.focus(); return; }
     submit.disabled = true;
     try {
       if (mode === 'login') await api.signIn(u, pw.value); else await api.signUp(u, pw.value);
       toast(mode === 'login' ? 'おかえりなさい!' : 'ようこそ!', 'ok');
       go(next.startsWith('#') ? next : '#/');
-    } catch (err) { toast(err.message, 'err'); submit.disabled = false; }
-  } }, h('div', { class: 'tabs' }, tabL, tabS), h('label', {}, 'ユーザー名', user), h('label', {}, 'パスワード', pw), pw2Label, submit, hint);
+    } catch (err) { showErr(err.message); submit.disabled = false; }
+  } }, h('div', { class: 'tabs' }, tabL, tabS), h('label', {}, 'ユーザー名', user), nameNote, h('label', {}, 'パスワード', pw), pw2Label, errBox, submit, hint);
   set(mode);
   return { el: h('div', { class: 'page narrow' }, h('h1', {}, 'ログイン'), h('div', { class: 'panel' }, form),
     isDemo ? h('p', { class: 'muted' }, 'デモモード: 最初に登録した人が管理者になります。') : null), title: 'ログイン' };

@@ -1,7 +1,7 @@
 // デモモード用のバックエンド。データはこのブラウザの localStorage の中だけに保存されます。
 // (Firebase の設定をしていない状態でも、画面の動きを試せるようにするためのもの)
 // ※ デモ用なのでパスワードはそのまま保存されます。本番では Firebase が安全に管理します。
-import { defaultThumb } from './util.js';
+import { defaultThumb, normName, cleanDisplay, nameProblem, NAME_MAX } from './util.js';
 
 const KEY = 'gamehub-demo-v1';
 let S = null;
@@ -67,12 +67,14 @@ const backend = {
   currentUser,
 
   async signUp(username, password) {
-    need(/^[a-z0-9_]{3,16}$/.test(username), 'ユーザー名は半角英数字と _ で3〜16文字にしてください');
+    const typed = username;
+    username = normName(typed);
+    need(!nameProblem(typed), nameProblem(typed));
     need(password.length >= 6, 'パスワードは6文字以上にしてください');
     need(!Object.values(S.users).some((u) => u.username === username), 'そのユーザー名はすでに使われています');
     const uid = rid('u');
     const first = Object.keys(S.users).filter((k) => k !== 'system').length === 0;
-    S.users[uid] = { username, displayName: username, bio: '', avatar: '🎮', createdAt: Date.now() };
+    S.users[uid] = { username, displayName: cleanDisplay(typed).slice(0, NAME_MAX), bio: '', avatar: '🎮', createdAt: Date.now() };
     S.pw[uid] = password;
     if (first) S.admins[uid] = true; // デモでは最初に登録した人を管理者にする
     S.session = uid;
@@ -80,6 +82,7 @@ const backend = {
     return currentUser();
   },
   async signIn(username, password) {
+    username = normName(username);
     const uid = Object.keys(S.users).find((k) => S.users[k].username === username);
     need(uid && S.pw[uid] === password, 'ユーザー名かパスワードが違います');
     S.session = uid; persist(); emit();

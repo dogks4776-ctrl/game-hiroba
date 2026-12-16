@@ -37,8 +37,32 @@ export const AVATARS = ['🎮', '👾', '🐱', '🐶', '🦊', '🐼', '🐸', 
 
 export const LIMITS = { title: 50, description: 1000, controls: 200, comment: 300, displayName: 20, bio: 200, sourceChars: 2000000 };
 
-export function validUsername(u) {
-  return /^[a-z0-9_]{3,16}$/.test(u);
+// ---------- ユーザー名 ----------
+// 好きな名前で登録できる(日本語・英語・記号OK、1〜20文字)。
+// 「大文字/小文字」「全角/半角」「前後や連続した空白」の違いは、同じ名前として扱う。
+export const NAME_MAX = 20;
+export function normName(s) {
+  return String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+/** 画面に出す名前(大文字小文字は入力のまま。全角英数字などは半角にそろえる) */
+export function cleanDisplay(s) {
+  return String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+}
+/** 問題があれば、直し方つきのメッセージを返す。なければ '' */
+export function nameProblem(raw) {
+  const n = normName(raw);
+  if (!n) return 'ユーザー名を入れてください';
+  // eslint-disable-next-line no-control-regex
+  if ([...n].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return 'ユーザー名に使えない文字が入っています';
+  if ([...n].length > NAME_MAX) return 'ユーザー名は' + NAME_MAX + '文字までです(いまは' + [...n].length + '文字)';
+  return '';
+}
+/** 昔からある形(半角英数字と _ で3〜16文字)か */
+export const isLegacyName = (n) => /^[a-z0-9_]{3,16}$/.test(n);
+export function validUsername(u) { return !nameProblem(u); }
+export async function sha256hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function fmtDate(ms) {

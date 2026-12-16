@@ -27,7 +27,15 @@ admin.initializeApp({ credential: admin.credential.cert(require(path.join(__dirn
 
 (async () => {
   try {
-    const user = await admin.auth().getUserByEmail(`${username.toLowerCase()}@gamehub-user.example`);
+    // サイトと同じ決まりで、ユーザー名から内部のログインIDを作る
+    const n = username.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+    const hashed = 'h' + require('crypto').createHash('sha256').update('gamehub:' + n).digest('hex').slice(0, 48) + '@gamehub-user.example';
+    const emails = /^[a-z0-9_]{3,16}$/.test(n) ? [`${n}@gamehub-user.example`, hashed] : [hashed];
+    let user = null;
+    for (const email of emails) {
+      try { user = await admin.auth().getUserByEmail(email); break; } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+    }
+    if (!user) { const e = new Error('not found'); e.code = 'auth/user-not-found'; throw e; }
     await admin.auth().updateUser(user.uid, { password: newPassword });
     console.log(`✅ ${username} のパスワードを変更しました。`);
   } catch (e) {
