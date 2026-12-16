@@ -295,3 +295,5 @@ label.multi-row input[type=checkbox] { flex: none; }
   .btn.stamp { padding: .3rem .5rem; font-size: .8rem; }
 }
 .mention { color: var(--blue); }
+.badge.claude { background: #4a2a63; color: #ffd9f0; }
+:root[data-theme="light"] .badge.claude { background: #f6e0ff; color: #6a2a96; }

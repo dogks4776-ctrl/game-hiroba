@@ -67,6 +67,7 @@ function gameCard(g, { showHidden = false } = {}) {
         h('span', { class: 'by' }, avatar(g.authorAvatar, 'sm'), g.authorName),
         h('span', { class: 'likes' }, '▶ ' + (g.playCount || 0) + '  ♥ ' + (g.likeCount || 0))),
       h('div', { class: 'badges' },
+        g.featured ? h('span', { class: 'badge claude' }, '🤖 Claude作') : null,
         g.multi && MULTI_ON ? h('span', { class: 'badge multi' }, '👥 対戦') : null,
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
@@ -450,7 +451,7 @@ export async function viewGame(id) {
   api.reactions(g.id).then((r) => { rx = r; paintStamps(); }).catch(() => {});
 
   // --- 操作ボタン類 ---
-  const ownerBtns = [
+  const ownerBtns = g.featured ? [] : [
     isOwner || isAdmin ? h('a', { class: 'btn small', href: '#/edit/' + g.id }, '✏️ 編集・コード差し替え') : null,
     isAdmin ? h('button', { class: 'btn small', type: 'button', onClick: async () => {
       try { await api.setHidden(g.id, !g.hidden); toast(g.hidden ? '表示にしました' : '非表示にしました'); location.reload(); } catch (e) { toast(e.message, 'err'); }
@@ -883,7 +884,7 @@ export async function viewAdmin() {
       h('div', { class: 'panel' }, h('p', {}, 'このページは管理者だけが使えます。'),
         h('p', { class: 'muted' }, '管理者になるには、README の「管理者になる」の手順で、Firebase の管理画面から自分のIDを登録します。'))) };
   }
-  const [reports, games, users] = await Promise.all([api.listReports(), api.listGames(), api.listUsers().catch(() => [])]);
+  const [reports, games, users] = await Promise.all([api.listReports(), api.listGames().then((l) => l.filter((x) => !x.featured)), api.listUsers().catch(() => [])]);
   const byId = new Map(games.map((g) => [g.id, g]));
   const reportsBox = h('div', { class: 'stack' });
   const gamesBox = h('div', { class: 'stack' });

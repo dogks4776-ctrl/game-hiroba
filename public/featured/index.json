@@ -1,0 +1,12 @@
+[
+  {
+    "id": "f-stack-tower",
+    "title": "ブロックタワー",
+    "description": "左右に動くブロックをタップで落として、高く積み上げるゲームです。ぴったり重ねるとボーナス、ずれた部分は削れて、どんどん細くなります。",
+    "controls": "画面をタップでブロックを落とす(PCはスペースキー)",
+    "file": "stack-tower.html",
+    "genre": "アクション",
+    "devices": ["ipad", "phone", "pc"],
+    "createdAt": 1797417600000
+  }
+]
