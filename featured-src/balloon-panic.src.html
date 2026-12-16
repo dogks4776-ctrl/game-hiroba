@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>バルーンパニック</title></head><body><script>
+/*@COMMON*/
+
+var B,lives,tm;
+G.run({title:'バルーンパニック',sub:'ふうせんをタップして割ろう',how:'黒いバクダン風船はさわっちゃダメ。上までにげられるとミス(3回でおわり)',bg:['#4aa8ff','#c9ecff'],
+reset:function(){B=[];lives=3;tm=.3},
+down:function(x,y){for(var i=B.length-1;i>=0;i--){var b=B[i];if(G.dist(x,y,b.x,b.y)<b.r+8){B.splice(i,1);if(b.bomb){lives--;G.shake=12;G.beep(100,.3,'sawtooth')}else{G.score+=b.r<32?3:1;G.beep(800-b.r*5,.06)}if(lives<=0)G.over('ゲームオーバー');return}}},
+update:function(dt){tm-=dt;if(tm<=0){B.push({x:G.rand(40,G.W-40),y:G.H+60,r:G.rand(26,50),vy:G.rand(80,150)+G.score*1.5,bomb:Math.random()<.16,col:G.pick(['#ff5d6c','#ffd23f','#4fd37a','#c06bff','#ff9a3d']),ph:G.rand(0,6)});tm=Math.max(.25,.8-G.score*.008)}
+ B.forEach(function(b){b.y-=b.vy*dt;b.x+=Math.sin(G.t*2+b.ph)*20*dt});
+ var out=B.filter(function(b){return b.y<-60});if(out.length){out.forEach(function(b){if(!b.bomb)lives--});B=B.filter(function(b){return b.y>=-60});G.shake=5;if(lives<=0)G.over('にげられた!')}},
+draw:function(){G.bg('#4aa8ff','#c9ecff');B.forEach(function(b){ctx.strokeStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.moveTo(b.x,b.y+b.r);ctx.lineTo(b.x,b.y+b.r+24);ctx.stroke();G.circle(b.x,b.y,b.r,b.bomb?'#241c30':b.col);G.circle(b.x-b.r*.3,b.y-b.r*.3,b.r*.22,'rgba(255,255,255,.55)');if(b.bomb)G.text('💣',b.x,b.y,b.r*.9)});
+ G.text('のこり '+'❤'.repeat(Math.max(0,lives)),G.W/2,G.H-26,20,'#1a2a60')}});
+
+</script></body></html>

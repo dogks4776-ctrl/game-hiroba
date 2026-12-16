@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ブロックくずし</title></head><body><script>
+/*@COMMON*/
+
+var pad,ball,br,lives,serve,lvl;
+function bricks(){br=[];var cols=8,w=(G.W-20)/cols;for(var r=0;r<5;r++)for(var c=0;c<cols;c++)br.push({x:10+c*w,y:110+r*26,w:w-4,h:20,col:['#ff5d6c','#ff9a3d','#ffd23f','#4fd37a','#4aa8ff'][r]})}
+function ballReset(){serve=true;ball={x:pad.x,y:G.H-70,vx:0,vy:0,r:8}}
+G.run({title:'ブロックくずし',sub:'ゆびでパドルを動かして、ボールでブロックをこわそう',how:'タップでボールを発射。ボールを落とすとミス(3回でおわり)',bg:['#241a66','#0e0a2a'],
+reset:function(){pad={x:G.W/2,w:Math.min(120,G.W*.28)};lives=3;lvl=1;bricks();ballReset()},
+move:function(x){pad.x=G.clamp(x,pad.w/2,G.W-pad.w/2)},
+down:function(x){pad.x=G.clamp(x,pad.w/2,G.W-pad.w/2);if(serve){serve=false;var sp=380+lvl*30;ball.vx=sp*.35;ball.vy=-sp;G.beep(400,.06)}},
+update:function(dt){var m=(G.keys.ArrowRight?1:0)-(G.keys.ArrowLeft?1:0);if(m)pad.x=G.clamp(pad.x+m*500*dt,pad.w/2,G.W-pad.w/2);
+ if(serve){ball.x=pad.x;return}
+ ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+ if(ball.x<ball.r){ball.x=ball.r;ball.vx=Math.abs(ball.vx)}if(ball.x>G.W-ball.r){ball.x=G.W-ball.r;ball.vx=-Math.abs(ball.vx)}if(ball.y<ball.r+8){ball.y=ball.r+8;ball.vy=Math.abs(ball.vy)}
+ var py=G.H-50;if(ball.vy>0&&ball.y+ball.r>=py&&ball.y<py+16&&Math.abs(ball.x-pad.x)<pad.w/2+ball.r){var k=(ball.x-pad.x)/(pad.w/2),sp=Math.hypot(ball.vx,ball.vy);ball.vx=sp*k*.85;ball.vy=-Math.sqrt(Math.max(sp*sp-ball.vx*ball.vx,sp*sp*.3));G.beep(300,.05)}
+ for(var i=0;i<br.length;i++){var b=br[i];if(ball.x>b.x-ball.r&&ball.x<b.x+b.w+ball.r&&ball.y>b.y-ball.r&&ball.y<b.y+b.h+ball.r){br.splice(i,1);G.score+=10;ball.vy=-ball.vy;G.beep(650,.05);break}}
+ if(!br.length){lvl++;bricks();ballReset()}
+ if(ball.y>G.H+20){lives--;G.shake=8;if(lives<=0)G.over('ゲームオーバー');else ballReset()}},
+draw:function(){G.bg('#241a66','#0e0a2a');br.forEach(function(b){G.rect(b.x,b.y,b.w,b.h,b.col,5)});G.rect(pad.x-pad.w/2,G.H-50,pad.w,14,'#fff',7);G.circle(ball.x,ball.y,ball.r,'#ffd23f');
+ G.text('❤'.repeat(Math.max(0,lives))+'  レベル'+lvl,G.W/2,G.H-18,16,'#cfd6ff')}});
+
+</script></body></html>

@@ -114,3 +114,7 @@ tools/reset-password.js パスワード再発行(管理者用・公開されな�
 if (window.GameHub) GameHub.submitScore(score);
 ```
 投稿画面で「ハイスコア」を選ぶとランキングが出ます。
+
+## 「Claude作」の公式ゲームを追加するとき(開発者向け)
+- `featured-src/*.src.html` に書き、`node tools/build-featured.js` で `public/featured/*.html` に出力します。`/*@COMMON*/` の行は `featured-src/_common.js`(共通部品)に置き換わります。共通部品を使わないゲームは、`public/featured/` に直接HTMLを置きます。
+- `public/featured/index.json` に1件足すと、一覧に出ます(`id` は `f-` で始める)。

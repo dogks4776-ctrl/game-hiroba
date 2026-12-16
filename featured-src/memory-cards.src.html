@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>しんけいすいじゃく</title></head><body><script>
+/*@COMMON*/
+
+var cards,open,matched,miss,time,lock,done;
+var EM=['🐶','🐱','🐼','🦊','🐸','🐵','🐰','🦁'];
+function lay(){var cols=4,rows=4,s=Math.min((G.W-24)/cols,(G.H-150)/rows,130);return {s:s,ox:(G.W-s*cols)/2,oy:(G.H-s*rows)/2+30}}
+G.run({title:'しんけいすいじゃく',sub:'同じ絵のカードを2まいそろえよう',how:'はやくそろえるほど高得点!',noScore:true,bg:['#2b2a7a','#121035'],
+reset:function(){cards=G.shuffle(EM.concat(EM)).map(function(e){return {e:e,up:false,ok:false}});open=[];matched=0;miss=0;time=0;lock=0},
+down:function(x,y){if(lock>0||G.state!=='play')return;var L=lay();cards.forEach(function(c,i){var cx=L.ox+(i%4)*L.s,cy=L.oy+Math.floor(i/4)*L.s;if(!c.up&&!c.ok&&x>cx&&x<cx+L.s&&y>cy&&y<cy+L.s&&open.length<2){c.up=true;open.push(c);G.beep(500,.05);
+  if(open.length===2){if(open[0].e===open[1].e){open[0].ok=open[1].ok=true;open=[];matched++;G.beep(900,.15);if(matched===8){G.score=Math.max(0,1000-Math.floor(time)*8-miss*15);G.over('クリア!')}}else{miss++;lock=.8}}}})},
+update:function(dt){time+=dt;if(lock>0){lock-=dt;if(lock<=0){open.forEach(function(c){c.up=false});open=[]}}},
+draw:function(){G.bg('#2b2a7a','#121035');var L=lay();cards.forEach(function(c,i){var cx=L.ox+(i%4)*L.s+4,cy=L.oy+Math.floor(i/4)*L.s+4,w=L.s-8;
+  G.rect(cx,cy,w,w,c.ok?'#2c6b4a':c.up?'#fff':'#6a6ae0',12);if(c.up||c.ok)G.text(c.e,cx+w/2,cy+w/2+2,w*.55);else G.text('?',cx+w/2,cy+w/2,w*.4,'#cfd0ff')});
+ G.text('⏱ '+Math.floor(time)+'びょう   ミス '+miss,G.W/2,46,22,'#fff')}});
+
+</script></body></html>

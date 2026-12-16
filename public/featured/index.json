@@ -48,5 +48,185 @@
       "max": 8
     },
     "createdAt": 1797591000000
+  },
+  {
+    "id": "f-pon-jump",
+    "title": "ポンポンジャンプ",
+    "description": "タップでジャンプして、トゲをよけながらどこまでも走るゲームです。空中でもう一回ジャンプできます。",
+    "controls": "画面をタップでジャンプ(空中でもう一回OK)",
+    "file": "pon-jump.html",
+    "genre": "アクション",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797592000000
+  },
+  {
+    "id": "f-mogura",
+    "title": "モグラたたき",
+    "description": "出てくるモグラをタップ!黒いバクダンはさわらないで。にげられたらミス、3回でおわり。",
+    "controls": "モグラをタップ。バクダンはさわらない",
+    "file": "mogura.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797593000000
+  },
+  {
+    "id": "f-number-merge",
+    "title": "ナンバーマージ",
+    "description": "スワイプで同じ数字をくっつけて、2048をめざすパズルです。",
+    "controls": "画面をスワイプ(PCは矢印キー)",
+    "file": "number-merge.html",
+    "genre": "パズル",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797594000000
+  },
+  {
+    "id": "f-pika-tap",
+    "title": "ピカッとタップ",
+    "description": "光る玉が消える前にタップ。つづけて当てるとコンボで高得点。反射神経のゲームです。",
+    "controls": "光る玉をタップ",
+    "file": "pika-tap.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797595000000
+  },
+  {
+    "id": "f-balloon-panic",
+    "title": "バルーンパニック",
+    "description": "のぼっていく風船をタップして割ろう。バクダン風船はさわっちゃダメ!",
+    "controls": "風船をタップ",
+    "file": "balloon-panic.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797596000000
+  },
+  {
+    "id": "f-memory-cards",
+    "title": "しんけいすいじゃく",
+    "description": "同じ絵のカードを2まいそろえる神経衰弱。はやくそろえるほど高得点です。",
+    "controls": "カードをタップ",
+    "file": "memory-cards.html",
+    "genre": "パズル",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797597000000
+  },
+  {
+    "id": "f-snake",
+    "title": "スネーク",
+    "description": "スワイプでへびを動かして、りんごを食べて長くなろう。かべや自分にぶつかるとおわり。",
+    "controls": "スワイプで向きを変える(PCは矢印キー)",
+    "file": "snake.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797598000000
+  },
+  {
+    "id": "f-block-break",
+    "title": "ブロックくずし",
+    "description": "ゆびでパドルを動かしてボールを打ち返し、ブロックを全部こわそう。",
+    "controls": "ゆびでパドルを動かす。タップで発射",
+    "file": "block-break.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797599000000
+  },
+  {
+    "id": "f-star-shooter",
+    "title": "スターシューター",
+    "description": "ゆびで戦闘機を動かすと自動で弾が出ます。てきをたおして高得点をめざそう。",
+    "controls": "ゆびをドラッグして動かす",
+    "file": "star-shooter.html",
+    "genre": "シューティング",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797600000000
+  },
+  {
+    "id": "f-reaction-duel",
+    "title": "リアクション対決",
+    "description": "赤い画面がみどりになった瞬間にタップ!はやい人の勝ち。早すぎるとおてつき。2〜8人でオンライン対戦。",
+    "controls": "画面をタップ。同じWi-Fiで遊んでね",
+    "file": "reaction-duel.html",
+    "genre": "アーケード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797601000000,
+    "multi": {
+      "min": 2,
+      "max": 8
+    }
+  },
+  {
+    "id": "f-janken-survival",
+    "title": "ジャンケンサバイバル",
+    "description": "みんなで同時にジャンケン。負けた人は脱落して、最後の1人が勝ち!2〜8人でオンライン対戦。",
+    "controls": "ボタンをタップ。同じWi-Fiで遊んでね",
+    "file": "janken-survival.html",
+    "genre": "カード・ボード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797602000000,
+    "multi": {
+      "min": 2,
+      "max": 8
+    }
+  },
+  {
+    "id": "f-number-hunt",
+    "title": "ナンバーハンター",
+    "description": "1から24まで、順番に数字を見つけてタップ!いちばん早くタップした人がゲット。2〜8人でオンライン対戦。",
+    "controls": "数字をタップ。同じWi-Fiで遊んでね",
+    "file": "number-hunt.html",
+    "genre": "パズル",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "createdAt": 1797603000000,
+    "multi": {
+      "min": 2,
+      "max": 8
+    }
   }
 ]

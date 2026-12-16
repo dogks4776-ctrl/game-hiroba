@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ポンポンジャンプ</title></head><body><script>
+/*@COMMON*/
+
+var p,obs,spd,gy,tm;
+G.run({title:'ポンポンジャンプ',sub:'タップでジャンプ。空中でもう一回ジャンプできるよ',how:'トゲにぶつからずに、どこまで走れる?',bg:['#3a2a8a','#150f30'],
+reset:function(){gy=G.H*.75;p={x:G.W*.22,y:gy,vy:0,j:0};obs=[];spd=280;tm=.8},
+down:function(){if(p.j<2){p.vy=-680;p.j++;G.beep(520,.08)}},
+key:function(c){if(c==='Space'||c==='ArrowUp')this.down()},
+update:function(dt){gy=G.H*.75;p.vy+=2000*dt;p.y+=p.vy*dt;if(p.y>=gy){p.y=gy;p.vy=0;p.j=0}
+ spd+=7*dt;G.score+=spd*dt/30;tm-=dt;if(tm<=0){obs.push({x:G.W+40,w:G.rand(26,46),h:G.rand(34,78)});tm=G.rand(.75,1.4)*(300/spd)+.25}
+ obs.forEach(function(o){o.x-=spd*dt;if(p.x+12>o.x+4&&p.x-12<o.x+o.w-4&&p.y+14>gy-o.h+6){G.shake=10;G.beep(120,.3,'sawtooth');G.over('ぶつかった!')}});
+ obs=obs.filter(function(o){return o.x>-80})},
+draw:function(){G.bg('#3a2a8a','#150f30');G.rect(0,gy+15,G.W,G.H,'#2b2060');
+ obs.forEach(function(o){ctx.fillStyle='#ff5d6c';ctx.beginPath();ctx.moveTo(o.x,gy+15);ctx.lineTo(o.x+o.w/2,gy+15-o.h-10);ctx.lineTo(o.x+o.w,gy+15);ctx.fill()});
+ G.circle(p.x,p.y,16,'#ffd23f');G.circle(p.x+5,p.y-4,3.2,'#2a1f66');G.circle(p.x-3,p.y-4,3.2,'#2a1f66')}});
+
+</script></body></html>

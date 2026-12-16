@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>リアクション対決</title></head><body><script>
+/*@COMMON*/
+
+var N=G.net,ph='lobby',round=0,TOTAL=5,sc={},goAt=0,myMs=null,early=false,res=null,H={taps:{},earlyIds:{},timer:null,goSent:0},msg='';
+function startRound(){round++;H.taps={};H.earlyIds={};H.goSent=0;var m={t:'r',n:round};N.send(m);onR(m);
+ H.timer=setTimeout(function(){H.goSent=Date.now();var g={t:'go'};N.send(g);onGo();H.fin=setTimeout(finish,3500)},G.rand(2000,5000))}
+function finish(){if(ph==='res')return;clearTimeout(H.fin);var best=null,bms=1e9;Object.keys(H.taps).forEach(function(id){if(H.taps[id]<bms){bms=H.taps[id];best=id}});
+ if(best)sc[best]=(sc[best]||0)+1;var m={t:'res',taps:H.taps,early:H.earlyIds,win:best,sc:sc,last:round>=TOTAL};N.send(m);onRes(m);
+ if(!m.last)H.next=setTimeout(startRound,3800)}
+function check(){var live=N.live().map(function(p){return p.id}),done=live.every(function(id){return H.taps[id]!=null||H.earlyIds[id]});if(done&&H.goSent)finish()}
+function onR(m){ph='wait';round=m.n;myMs=null;early=false;res=null}
+function onGo(){ph='go';goAt=performance.now();G.beep(880,.15)}
+function onRes(m){ph='res';res=m;sc=m.sc}
+function host(from,d){if(d.t==='tap'&&ph==='go'&&H.taps[from]==null&&!H.earlyIds[from]){H.taps[from]=d.ms;check()}else if(d.t==='early'&&(ph==='wait'||ph==='go')&&!H.goSent){H.earlyIds[from]=true;check()}}
+G.run({title:'リアクション対決',noScore:true,
+ init:function(){N.start({ready:function(){G.startGame()},msg:function(f,d){if(d.t==='r')onR(d);else if(d.t==='go')onGo();else if(d.t==='res')onRes(d);else if(N.isHost)host(f,d)},players:function(){}})},
+ reset:function(){ph='lobby';round=0;sc={}},
+ down:function(){
+  if(ph==='wait'&&!early){early=true;G.beep(150,.3,'sawtooth');N.toHost({t:'early'},host)}
+  else if(ph==='go'&&myMs==null){myMs=Math.round(performance.now()-goAt);G.beep(600,.08);N.toHost({t:'tap',ms:myMs},host)}},
+ draw:function(){
+  var bgc={lobby:'#2a1f66',wait:'#7a1f2f',go:'#1f8a4a',res:'#2a1f66'}[ph];G.bg(bgc,'#0e0a2a');
+  if(ph==='lobby'){var lines=[['⚡ リアクション対決',24,'#fff'],['まっかな画面から、みどりになった瞬間にタップ!',15],['はやくタップした人の勝ち。早すぎるとおてつき!',15],['全'+TOTAL+'ラウンド',15,'#ffd23f'],['いま '+N.players.length+'人',18,'#fff']];
+   if(N.isHost){if(N.live().length<2)lines.push(['2人以上で始められます',15,'#ff9aa8']);G.panel(lines,N.live().length>=2?['スタート',function(){sc={};round=0;startRound()}]:null)}else{lines.push(['ホストがスタートするのを待ってね',15,'#ffd23f']);G.panel(lines)}}
+  else if(ph==='wait'){G.text('まって…',G.W/2,G.H*.42,Math.min(80,G.W/6),'#fff');G.text(early?'おてつき! このラウンドはなし':'みどりになったらタップ!',G.W/2,G.H*.55,20,'#ffd0d8');G.text('ラウンド '+round+' / '+TOTAL,G.W/2,40,20,'#fff')}
+  else if(ph==='go'){G.text('いまだ! タップ!',G.W/2,G.H*.45,Math.min(70,G.W/7),'#fff');if(myMs!=null)G.text(myMs+' ミリびょう',G.W/2,G.H*.58,28,'#fff')}
+  else if(ph==='res'&&res){G.text(res.win?'🏆 '+N.name(res.win)+' が いちばんはやい!':'だれもタップしなかった…',G.W/2,70,24,'#ffd23f');
+   var ids=N.players.map(function(p){return p.id}).sort(function(a,b){return (sc[b]||0)-(sc[a]||0)});
+   ids.forEach(function(id,i){var y=130+i*40,t=res.early[id]?'おてつき':(res.taps[id]!=null?res.taps[id]+' ms':'—');G.circle(G.W/2-150,y,12,N.color(id));G.text(N.name(id)+(id===N.me.id?'(あなた)':''),G.W/2-130,y,18,'#fff','left');G.text(t,G.W/2+60,y,16,'#cfd6ff','right');G.text('🏆'+(sc[id]||0),G.W/2+140,y,18,'#ffd23f','right')});
+   if(res.last){G.text('ゲーム終了!',G.W/2,G.H-110,28,'#fff');if(N.isHost)G.button('もう一回',G.W/2-90,G.H-80,180,50,function(){ph='lobby';N.send({t:'lobby'});sc={};round=0;H.taps={}});else G.text('ホストが「もう一回」を押すのを待ってね',G.W/2,G.H-50,14,'#cfd6ff')}
+   else G.text('つぎのラウンドへ…',G.W/2,G.H-40,16,'#cfd6ff')}}});
+
+</script></body></html>

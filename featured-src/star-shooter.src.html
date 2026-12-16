@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>スターシューター</title></head><body><script>
+/*@COMMON*/
+
+var ship,shots,en,eshots,lives,inv,ft,et;
+G.run({title:'スターシューター',sub:'ゆびで戦闘機を動かすと、自動で弾が出るよ',how:'てきにぶつかるとダメージ(3回でおわり)',bg:['#10153a','#05061a'],
+reset:function(){ship={x:G.W/2,y:G.H*.8};shots=[];en=[];lives=3;inv=0;ft=0;et=.5;this.tx=ship.x;this.ty=ship.y},
+move:function(x,y){this.tx=x;this.ty=y-60},down:function(x,y){this.tx=x;this.ty=y-60},
+update:function(dt){ship.x+=(this.tx-ship.x)*Math.min(1,dt*14);ship.y+=(this.ty-ship.y)*Math.min(1,dt*14);ship.x=G.clamp(ship.x,16,G.W-16);ship.y=G.clamp(ship.y,60,G.H-30);
+ inv=Math.max(0,inv-dt);ft-=dt;if(ft<=0){ft=.17;var lv=G.score>=800?2:G.score>=300?1:0;[[0,0]].concat(lv>=1?[[-12,-60],[12,60]]:[]).concat(lv>=2?[[-24,-120],[24,120]]:[]).forEach(function(o){shots.push({x:ship.x+o[0],y:ship.y-16,vx:o[1],vy:-620})});G.beep(900,.03,'square')}
+ et-=dt;if(et<=0){var big=Math.random()<.2;en.push({x:G.rand(30,G.W-30),y:-30,r:big?28:16,hp:big?4:1,vy:G.rand(70,130)+G.score*.08,ph:G.rand(0,6),big:big});et=Math.max(.3,.9-G.score*.0006)}
+ shots.forEach(function(s){s.x+=s.vx*dt;s.y+=s.vy*dt});shots=shots.filter(function(s){return s.y>-20});
+ en.forEach(function(e){e.y+=e.vy*dt;e.x+=Math.sin(G.t*2+e.ph)*40*dt;shots.forEach(function(s){if(!s.dead&&G.dist(s.x,s.y,e.x,e.y)<e.r+4){s.dead=true;e.hp--;if(e.hp<=0){e.dead=true;G.score+=e.big?30:10;G.beep(200,.1,'sawtooth')}}});
+  if(!e.dead&&inv<=0&&G.dist(e.x,e.y,ship.x,ship.y)<e.r+12){e.dead=true;lives--;inv=1.6;G.shake=12;if(lives<=0)G.over('やられた!')}});
+ shots=shots.filter(function(s){return !s.dead});en=en.filter(function(e){return !e.dead&&e.y<G.H+40})},
+draw:function(){G.bg('#10153a','#05061a');for(var i=0;i<40;i++){var sx=(i*97)%G.W,sy=(i*61+G.t*(30+i%5*20))%G.H;G.circle(sx,sy,1.3,'rgba(255,255,255,.6)')}
+ shots.forEach(function(s){G.rect(s.x-2,s.y-8,4,12,'#7ee0ff',2)});en.forEach(function(e){G.circle(e.x,e.y,e.r,e.big?'#c06bff':'#ff5d6c');G.circle(e.x-e.r*.3,e.y-2,e.r*.14,'#fff');G.circle(e.x+e.r*.3,e.y-2,e.r*.14,'#fff')});
+ if(Math.floor(inv*10)%2===0){ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.moveTo(ship.x,ship.y-20);ctx.lineTo(ship.x+16,ship.y+14);ctx.lineTo(ship.x,ship.y+6);ctx.lineTo(ship.x-16,ship.y+14);ctx.fill()}
+ G.text('❤'.repeat(Math.max(0,lives)),G.W/2,G.H-16,18,'#ffd0d8')}});
+
+</script></body></html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>モグラたたき</title></head><body><script>
+/*@COMMON*/
+
+var holes,lives,tm,gap;
+G.run({title:'モグラたたき',sub:'出てきたモグラをタップ!',how:'黒いバクダンはさわっちゃダメ。にげられたらミス(3回でおわり)',bg:['#2f6b3a','#16301c'],
+reset:function(){holes=[];for(var i=0;i<9;i++)holes.push({t:0,max:1,bomb:false,hit:false});lives=3;tm=.6;gap=1.0},
+layout:function(){var s=Math.min(G.W/3.3,(G.H-150)/3.3);return {s:s,ox:G.W/2-s*1.5,oy:G.H/2-s*1.5+30}},
+down:function(x,y){var L=this.layout();holes.forEach(function(h,i){var cx=L.ox+(i%3)*L.s+L.s/2,cy=L.oy+Math.floor(i/3)*L.s+L.s/2;if(h.t>0&&!h.hit&&G.dist(x,y,cx,cy)<L.s*.45){if(h.bomb){lives--;G.shake=10;h.t=0;G.beep(110,.3,'sawtooth')}else{h.hit=true;h.t=.25;G.score++;G.beep(700,.08)}}});if(lives<=0)G.over('ゲームオーバー')},
+update:function(dt){tm-=dt;if(tm<=0){var free=holes.filter(function(h){return h.t<=0});if(free.length){var h=G.pick(free);h.max=h.t=Math.max(.55,1.3-G.score*.02);h.hit=false;h.bomb=Math.random()<.18}tm=Math.max(.3,gap-G.score*.015)}
+ holes.forEach(function(h){if(h.t>0){h.t-=dt;if(h.t<=0&&!h.hit&&!h.bomb){lives--;G.shake=6}}});if(lives<=0)G.over('ゲームオーバー')},
+draw:function(){G.bg('#2f6b3a','#16301c');var L=this.layout();
+ holes.forEach(function(h,i){var cx=L.ox+(i%3)*L.s+L.s/2,cy=L.oy+Math.floor(i/3)*L.s+L.s/2;
+  ctx.fillStyle='#0d1a10';ctx.beginPath();ctx.ellipse(cx,cy+L.s*.12,L.s*.36,L.s*.14,0,0,6.3);ctx.fill();
+  if(h.t>0){var k=h.hit?0:Math.min(1,Math.min(h.t,h.max-h.t+.0)/.18);if(!h.hit)k=Math.min(1,(h.max-h.t)/.12+.15);var yy=cy-L.s*.1*k;
+   if(h.bomb){G.circle(cx,yy,L.s*.26,'#16121c');G.text('💣',cx,yy,L.s*.34)}else{G.circle(cx,yy,L.s*.27,h.hit?'#ffb36b':'#a0663c');G.circle(cx-L.s*.09,yy-L.s*.04,L.s*.035,'#14101c');G.circle(cx+L.s*.09,yy-L.s*.04,L.s*.035,'#14101c');G.circle(cx,yy+L.s*.06,L.s*.05,'#ff8aa0')}}});
+ G.text('ミス残り '+'❤'.repeat(Math.max(0,lives)),G.W/2,G.H-28,20,'#ffd0d8')}});
+
+</script></body></html>

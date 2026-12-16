@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ナンバーハンター</title></head><body><script>
+/*@COMMON*/
+
+var N=G.net,ph='lobby',pos=[],cur=1,own={},lock=0,MAXN=24,winner=null,H={};
+function hostStart(){var cells=[];for(var r=0;r<6;r++)for(var c=0;c<4;c++)cells.push([c,r]);cells=G.shuffle(cells);
+ var p=cells.map(function(c){return [(c[0]+.5+G.rand(-.18,.18))/4,(c[1]+.5+G.rand(-.18,.18))/6]});var m={t:'b',pos:p};N.send(m);onB(m)}
+function onB(m){ph='play';pos=m.pos;cur=1;own={};lock=0;winner=null}
+function onGot(m){own[m.n]=m.by;cur=m.n+1;G.beep(700,.06);if(cur>MAXN){ph='end';}}
+function host(from,d){if(d.t==='claim'&&ph==='play'&&d.n===cur){var m={t:'got',n:d.n,by:from};N.send(m);onGot(m)}}
+function area(){var w=G.W-20,h=G.H-120;return {x:10,y:90,w:w,h:h}}
+G.run({title:'ナンバーハンター',noScore:true,
+ init:function(){N.start({ready:function(){G.startGame()},msg:function(f,d){if(d.t==='b')onB(d);else if(d.t==='got')onGot(d);else if(d.t==='lobby')ph='lobby';else if(N.isHost)host(f,d)},players:function(){}})},
+ reset:function(){ph='lobby'},
+ down:function(x,y){if(ph!=='play'||lock>0)return;var A=area(),hit=-1,bd=1e9;pos.forEach(function(p,i){var n=i+1;if(own[n])return;var d=G.dist(x,y,A.x+p[0]*A.w,A.y+p[1]*A.h);if(d<bd){bd=d;hit=n}});
+  if(hit>0&&bd<34){if(hit===cur)N.toHost({t:'claim',n:hit},host);else{lock=.8;G.beep(150,.2,'sawtooth')}}},
+ update:function(dt){lock=Math.max(0,lock-dt)},
+ draw:function(){G.bg('#1c2a5e','#0b1030');
+  if(ph==='lobby'){var lines=[['🔢 ナンバーハンター',24,'#fff'],['1から24まで、順番にタップしよう!',15],['いちばん早く見つけてタップした人がゲット。',15],['まちがえると、少しのあいだタップできないよ',15,'#ffd23f'],['いま '+N.players.length+'人',18,'#fff']];
+   if(N.isHost){if(N.live().length<2)lines.push(['2人以上で始められます',15,'#ff9aa8']);G.panel(lines,N.live().length>=2?['スタート',hostStart]:null)}else{lines.push(['ホストがスタートするのを待ってね',15,'#ffd23f']);G.panel(lines)}return}
+  var A=area();pos.forEach(function(p,i){var n=i+1,x=A.x+p[0]*A.w,y=A.y+p[1]*A.h,o=own[n];G.circle(x,y,26,o?N.color(o):(n===cur?'#ffd23f':'#4b55b8'));G.text(String(n),x,y,o?16:22,o?'#fff':(n===cur?'#2a1f00':'#fff'))});
+  G.text(ph==='end'?'おわり!':'つぎは '+Math.min(cur,MAXN)+' をさがせ!',G.W/2,34,24,'#ffd23f');
+  var cnt={};Object.keys(own).forEach(function(n){cnt[own[n]]=(cnt[own[n]]||0)+1});
+  N.players.forEach(function(p,i){G.circle(14+i*Math.min(90,(G.W-20)/Math.max(1,N.players.length)),G.H-18,8,N.color(p.id));G.text(String(cnt[p.id]||0),30+i*Math.min(90,(G.W-20)/Math.max(1,N.players.length)),G.H-18,16,'#fff','left')});
+  if(lock>0)G.text('おしい! まって…',G.W/2,66,16,'#ff9aa8');
+  if(ph==='end'){G.rect(0,0,G.W,G.H,'rgba(8,6,24,.72)');var best=null,bc=-1;N.players.forEach(function(p){if((cnt[p.id]||0)>bc){bc=cnt[p.id]||0;best=p.id}});
+   G.text('🏆 '+N.name(best)+' の勝ち! ('+bc+'こ)',G.W/2,G.H*.38,28,'#fff');N.players.forEach(function(p,i){G.text(N.name(p.id)+': '+(cnt[p.id]||0)+'こ',G.W/2,G.H*.38+50+i*28,18,'#cfd6ff')});
+   if(N.isHost)G.button('もう一回',G.W/2-90,G.H-90,180,52,function(){ph='lobby';N.send({t:'lobby'})});else G.text('ホストが「もう一回」を押すのを待ってね',G.W/2,G.H-60,14,'#cfd6ff')}}});
+
+</script></body></html>

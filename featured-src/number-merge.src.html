@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ナンバーマージ</title></head><body><script>
+/*@COMMON*/
+
+var g,mv;
+function add(){var e=[];for(var r=0;r<4;r++)for(var c=0;c<4;c++)if(!g[r][c])e.push([r,c]);if(e.length){var p=G.pick(e);g[p[0]][p[1]]=Math.random()<.9?2:4}}
+function slide(line){var a=line.filter(Boolean),gain=0;for(var i=0;i<a.length-1;i++)if(a[i]===a[i+1]){a[i]*=2;gain+=a[i];a.splice(i+1,1)}while(a.length<4)a.push(0);return {a:a,gain:gain}}
+function move(d){var moved=false,gain=0,ng=[[],[],[],[]];
+ for(var i=0;i<4;i++){var line=[];for(var j=0;j<4;j++){var r=d==='l'||d==='r'?i:(d==='u'?j:3-j),c=d==='u'||d==='d'?i:(d==='l'?j:3-j);line.push(g[r][c])}
+  var s=slide(line);gain+=s.gain;for(var j=0;j<4;j++){var r2=d==='l'||d==='r'?i:(d==='u'?j:3-j),c2=d==='u'||d==='d'?i:(d==='l'?j:3-j);if(g[r2][c2]!==s.a[j])moved=true;ng[r2][c2]=s.a[j]}}
+ if(moved){g=ng;G.score+=gain;add();G.beep(400,.05);if(!can())G.over('もう動けない!')}}
+function can(){for(var r=0;r<4;r++)for(var c=0;c<4;c++){if(!g[r][c])return true;if(c<3&&g[r][c]===g[r][c+1])return true;if(r<3&&g[r][c]===g[r+1][c])return true}return false}
+var COL={0:'#3a2f6e',2:'#7a8cff',4:'#5fb0ff',8:'#3fd0c0',16:'#4fd37a',32:'#a8e04a',64:'#ffd23f',128:'#ffa23a',256:'#ff7a4a',512:'#ff5d6c',1024:'#e05ad0',2048:'#ffffff'};
+G.run({title:'ナンバーマージ',sub:'画面をスワイプして、同じ数字をくっつけよう',how:'2048をめざせ!',bg:['#2a1f66','#14102a'],
+init:function(){G.swipe(function(d){if(G.state==='play')move(d)})},
+reset:function(){g=[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];add();add()},
+down:function(x,y){G._sd(x,y)},up:function(x,y){G._su(x,y)},
+key:function(c){var m={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d'}[c];if(m)move(m)},
+draw:function(){G.bg('#2a1f66','#14102a');var s=Math.min(G.W-30,G.H-170,460),x0=(G.W-s)/2,y0=(G.H-s)/2+40,c=s/4;G.rect(x0-6,y0-6,s+12,s+12,'#1d1650',16);
+ for(var r=0;r<4;r++)for(var k=0;k<4;k++){var v=g[r][k];G.rect(x0+k*c+4,y0+r*c+4,c-8,c-8,COL[v]||'#fff',10);if(v)G.text(String(v),x0+k*c+c/2,y0+r*c+c/2,v>=1000?c*.3:c*.4,v<=4?'#fff':'#2a1f66')}}});
+
+</script></body></html>

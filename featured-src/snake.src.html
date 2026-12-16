@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>スネーク</title></head><body><script>
+/*@COMMON*/
+
+var sn,dir,nd,apple,step,acc,N=16;
+function lay(){var s=Math.min(G.W-20,G.H-150,520);return {s:s,c:s/N,ox:(G.W-s)/2,oy:(G.H-s)/2+30}}
+function put(){do{apple=[G.int(0,N-1),G.int(0,N-1)]}while(sn.some(function(p){return p[0]===apple[0]&&p[1]===apple[1]}))}
+function turn(d){var o={l:[-1,0],r:[1,0],u:[0,-1],d:[0,1]}[d];if(o[0]+dir[0]!==0||o[1]+dir[1]!==0)nd=o}
+G.run({title:'スネーク',sub:'スワイプでへびを動かして、りんごを食べよう',how:'かべと自分の体にぶつかるとおわり',bg:['#1f6b4a','#0b2a1c'],
+init:function(){G.swipe(function(d){if(G.state==='play')turn(d)})},
+reset:function(){sn=[[8,8],[7,8],[6,8]];dir=[1,0];nd=dir;step=.17;acc=0;put()},
+down:function(x,y){G._sd(x,y)},up:function(x,y){G._su(x,y)},
+key:function(c){var m={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',KeyA:'l',KeyD:'r',KeyW:'u',KeyS:'d'}[c];if(m)turn(m)},
+update:function(dt){acc+=dt;while(acc>=step&&G.state==='play'){acc-=step;dir=nd;var h=[sn[0][0]+dir[0],sn[0][1]+dir[1]];
+  if(h[0]<0||h[1]<0||h[0]>=N||h[1]>=N||sn.some(function(p){return p[0]===h[0]&&p[1]===h[1]})){G.shake=8;G.beep(120,.3,'sawtooth');G.over('ぶつかった!');return}
+  sn.unshift(h);if(h[0]===apple[0]&&h[1]===apple[1]){G.score++;step=Math.max(.075,step-.004);G.beep(700,.08);put()}else sn.pop()}},
+draw:function(){G.bg('#1f6b4a','#0b2a1c');var L=lay();G.rect(L.ox,L.oy,L.s,L.s,'#123a2a',12);
+ G.text('🍎',L.ox+apple[0]*L.c+L.c/2,L.oy+apple[1]*L.c+L.c/2,L.c*.9);
+ sn.forEach(function(p,i){G.rect(L.ox+p[0]*L.c+1,L.oy+p[1]*L.c+1,L.c-2,L.c-2,i?'#7ee08a':'#c8ff7a',6)})}});
+
+</script></body></html>
