@@ -63,6 +63,24 @@ node reset-password.js taro newpass123
 新しいパスワードを友達に伝えて、ログイン後に「設定」から変えてもらいます。
 (Firebase コンソール → Authentication → ユーザー → 「パスワードをリセット」はメール用なので、このサイトでは使えません。)
 
+## 対戦機能を止める・消す
+
+オンライン対戦(部屋・合言葉・直接接続)は、あとから外しやすいように、独立した部品にしてあります。
+
+**かんたん: 画面から隠す(いつでも戻せる)**
+`public/config.js` の `features = { multiplayer: true }` を `false` にして保存(push)します。
+対戦の「部屋」「チェック欄」「ガイドの説明」「バッジ」が画面から消えます。投稿済みのゲームやデータは消えません。`true` に戻せば、また使えます。
+
+**完全に消す**
+- 対戦機能を入れたときの変更は、1つのコミット(`428d2ec`)にまとまっています。`git revert 428d2ec` で、まとめて取り消せます。
+- 手で消す場合は、次を消します。
+  - `public/js/room.js` と `public/samples/versus-tap.html`
+  - `public/js/sandbox.js` の「5) 対戦」の部分と、`createPlayer` の対戦まわり
+  - `public/js/views.js` の「対戦(部屋)」「MULTI_PROMPT」「multi」の部分
+  - `public/js/backend-firebase.js` と `backend-local.js` の `room…` の関数
+  - `firestore.rules` の `match /rooms/{code}` の部分(Firebase のルールにも貼り直す)
+- Firestore に残った `rooms` コレクションは、Firebase コンソールから、コレクションごと削除できます。
+
 ## 5. 安全のしくみ
 - **HTMLで投稿されたゲーム**は、`sandbox`(allow-same-origin なし)の iframe で実行します。サイトのデータ・ログイン情報・Cookie には触れません。
 - **URLで登録されたゲーム**は、別ドメインのページとして表示します。`https://` のURLだけ登録できます。

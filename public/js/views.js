@@ -1,5 +1,9 @@
 // すべての画面(一覧・ゲーム・投稿・ログイン・プロフィール・管理・ガイド)
 import { api, isDemo } from './api.js';
+import * as config from '../config.js';
+
+// 対戦機能のオン/オフ(config.js の features.multiplayer。書いてなければオン)
+const MULTI_ON = !(config.features && config.features.multiplayer === false);
 import { state, go, loginUrl } from './state.js';
 import { createPlayer } from './sandbox.js';
 import { hostRoom, joinRoom } from './room.js';
@@ -63,7 +67,7 @@ function gameCard(g, { showHidden = false } = {}) {
         h('span', { class: 'by' }, avatar(g.authorAvatar, 'sm'), g.authorName),
         h('span', { class: 'likes' }, '▶ ' + (g.playCount || 0) + '  ♥ ' + (g.likeCount || 0))),
       h('div', { class: 'badges' },
-        g.multi ? h('span', { class: 'badge multi' }, '👥 対戦') : null,
+        g.multi && MULTI_ON ? h('span', { class: 'badge multi' }, '👥 対戦') : null,
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d))))));
 }
@@ -126,8 +130,8 @@ function checkHtml(src, scoreMode, multiOn) {
   if (/\b(?:src|href)\s*=\s*["']http:\/\//i.test(body)) out.push({ kind: 'warn', text: 'http:// から始まる読み込みがあります。https:// でないと表示されないことがあります。' });
   if (scoreMode && scoreMode !== 'none' && !/GameHub/.test(body)) out.push({ kind: 'warn', text: 'ハイスコアを選んでいますが、コードに GameHub.submitScore がありません。点数は記録されません。' });
   const usesRoom = /GameHub\.room/.test(body);
-  if (usesRoom && !multiOn) out.push({ kind: 'warn', text: 'コードに GameHub.room(対戦)が入っています。下の「👥 対戦ゲーム」にチェックを入れてね。' });
-  if (multiOn && !usesRoom) out.push({ kind: 'warn', text: '「対戦ゲーム」にチェックがありますが、コードに GameHub.room がありません。対戦のゲームではないなら、チェックを外してね。' });
+  if (MULTI_ON && usesRoom && !multiOn) out.push({ kind: 'warn', text: 'コードに GameHub.room(対戦)が入っています。下の「👥 対戦ゲーム」にチェックを入れてね。' });
+  if (MULTI_ON && multiOn && !usesRoom) out.push({ kind: 'warn', text: '「対戦ゲーム」にチェックがありますが、コードに GameHub.room がありません。対戦のゲームではないなら、チェックを外してね。' });
   if (!out.length) out.push({ kind: 'ok', text: '✓ 問題は見つかりませんでした(「プレビューで試す」で動くか確認してね)' });
   return out;
 }
@@ -302,7 +306,7 @@ export async function viewGame(id) {
   playBtn.addEventListener('click', () => start());
 
   // --- 対戦(部屋): 部屋をつくる / 合言葉で入る → ロビー → スタート ---
-  const multi = g.multi && g.type === 'html' ? { min: 2, max: Math.min(8, Math.max(2, Number(g.multi.max) || 2)) } : null;
+  const multi = MULTI_ON && g.multi && g.type === 'html' ? { min: 2, max: Math.min(8, Math.max(2, Number(g.multi.max) || 2)) } : null;
   let room = null;
   let roomOffs = [];
   const leaveRoom = async () => {
@@ -498,7 +502,7 @@ export async function viewGame(id) {
       g.hidden ? h('p', { class: 'badge warn' }, '非表示中(あなたと管理者だけに見えています)') : null,
       h('a', { class: 'author', href: '#/user/' + g.authorUid }, avatar(g.authorAvatar), h('span', {}, g.authorName), h('span', { class: 'muted' }, ' ・ ' + fmtDate(g.createdAt))),
       h('div', { class: 'badges' },
-        g.multi ? h('span', { class: 'badge multi' }, '👥 対戦 ' + (g.multi.max || 2) + '人まで') : null,
+        g.multi && MULTI_ON ? h('span', { class: 'badge multi' }, '👥 対戦 ' + (g.multi.max || 2) + '人まで') : null,
         g.genre ? h('span', { class: 'badge genre' }, g.genre) : null,
         (g.devices || []).map((d) => h('span', { class: 'badge' }, deviceLabel(d) + 'OK'))),
       stampBox,
@@ -671,7 +675,7 @@ export async function viewEditor({ id = null, parentId = null }) {
     const meta = {
       title: t, description: desc.value.trim(), type: f.mode, url: '', devices: [...f.devices], genre: genre.value,
       controls: controls.value.trim(), scoreMode: scoreSel.value,
-      multi: f.mode === 'html' && multiChk.checked ? { min: 2, max: Number(multiMax.value) } : null,
+      multi: MULTI_ON ? (f.mode === 'html' && multiChk.checked ? { min: 2, max: Number(multiMax.value) } : null) : (game && game.multi) || null,
       thumb: f.thumb || defaultThumb(t, f.seed),
       parentId: game ? game.parentId || '' : parent ? parent.id : '',
       parentTitle: game ? game.parentTitle || '' : parent ? parent.title : '',
@@ -706,8 +710,8 @@ export async function viewEditor({ id = null, parentId = null }) {
       h('label', {}, '説明', desc),
       h('label', {}, 'あそびかた(操作方法)', controls),
       h('div', { class: 'two' }, h('label', {}, 'ジャンル', genre), h('label', {}, 'ハイスコア', scoreSel)),
-      h('label', { class: 'row wrap multi-row' }, multiChk, h('span', {}, '👥 対戦ゲーム(友達と同時に遊ぶ)'), multiMax,
-        h('span', { class: 'muted' }, 'コードに GameHub.room を使うゲーム用(HTMLの貼り付けのみ)')),
+      MULTI_ON ? h('label', { class: 'row wrap multi-row' }, multiChk, h('span', {}, '👥 対戦ゲーム(友達と同時に遊ぶ)'), multiMax,
+        h('span', { class: 'muted' }, 'コードに GameHub.room を使うゲーム用(HTMLの貼り付けのみ)')) : null,
       h('div', {}, h('div', { class: 'lbl' }, 'どの端末で遊べる?'), h('div', { class: 'row wrap' }, devBoxes))),
     h('section', { class: 'panel stack' },
       h('h3', {}, '③ サムネイル(一覧に出る画像)'),
@@ -947,12 +951,12 @@ if (window.GameHub) GameHub.submitScore(score);`;
       h('p', {}, '投稿画面で「ハイスコア」を選んで、ゲームの中から点数を送ります。'),
       h('pre', { class: 'codeblock' }, snippet),
       h('p', { class: 'muted' }, 'ログインして遊んでいる人のベストスコアだけが記録されます。')),
-    h('section', { class: 'panel stack' }, h('h3', {}, '4. 友達と対戦できるゲームを作りたいとき 👥'),
+    MULTI_ON ? h('section', { class: 'panel stack' }, h('h3', {}, '4. 友達と対戦できるゲームを作りたいとき 👥'),
       h('p', {}, '同じ部屋に入った友達と、別々の端末で同時に遊べるゲームを作れます。ゲームの動きは、端末どうしが直接やりとりします。'),
       h('p', { class: 'muted' }, '遊ぶ流れ: ゲームのページで「部屋をつくる」→ 友達が合言葉(またはQR)で入る → 全員つながったらスタート。'),
       h('p', { class: 'muted' }, '作るとき: 下の文章を、ゲームを作った Claude に貼ると、対戦に対応した形にしてくれます。投稿の画面で「👥 対戦ゲーム」にチェックを入れて投稿します(コードに GameHub.room があれば自動でチェックが入ります)。'),
       h('pre', { class: 'codeblock' }, MULTI_PROMPT), h('div', { class: 'row wrap' }, copyMulti, copySample),
-      h('p', { class: 'muted' }, 'ログインした人だけが対戦に参加できます。学校や会社などの回線では、つながらないことがあります。')),
+      h('p', { class: 'muted' }, 'ログインした人だけが対戦に参加できます。学校や会社などの回線では、つながらないことがあります。')) : null,
     h('section', { class: 'panel stack' }, h('h3', {}, '5. 知っておくといいこと'),
       h('ul', {},
         h('li', {}, 'ゲームはサイトから隔離された小さな枠の中で動きます。そのため、ほかのサイトへの書き込みやログイン情報の読み取りはできません。'),
