@@ -294,3 +294,4 @@ label.multi-row input[type=checkbox] { flex: none; }
   .welcome .btn { flex: 1 1 auto; }
   .btn.stamp { padding: .3rem .5rem; font-size: .8rem; }
 }
+.mention { color: var(--blue); }

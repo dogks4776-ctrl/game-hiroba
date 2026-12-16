@@ -489,8 +489,12 @@ export async function viewGame(id) {
         avatar(c.avatar),
         h('div', { class: 'cbody' },
           h('div', { class: 'chead' }, h('b', {}, c.name), h('span', { class: 'muted' }, ' ' + fmtDate(c.createdAt))),
-          h('p', {}, c.text),
+          h('p', {}, ...(c.text.match(/^(@\S+)( [\s\S]*)?$/) ? [h('b', { class: 'mention' }, RegExp.$1), RegExp.$2 || ''] : [c.text])),
           h('div', { class: 'row small' },
+            state.me ? h('button', { class: 'link', type: 'button', onClick: () => {
+              ta.value = '@' + c.name + ' ' + ta.value.replace(/^@\S+ /, '');
+              ta.focus(); ta.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            } }, '↩ 返信') : null,
             canDel ? h('button', { class: 'link', type: 'button', onClick: async () => {
               if (!confirm('このコメントを削除しますか?')) return;
               try { await api.deleteComment(g.id, c.id); loadComments(); } catch (e) { toast(e.message, 'err'); }
