@@ -162,7 +162,7 @@ export async function viewHome() {
   const isAdmin = !!(state.me && state.me.isAdmin);
   const games = isAdmin ? all : all.filter((g) => !g.hidden);
 
-  let q = '', genre = '', sort = 'new';
+  let q = '', genre = '', sort = 'new', onlyFav = false;
   const devs = new Set();
   const grid = h('div', { class: 'grid' });
   const shelf = h('section', { class: 'shelf' });
@@ -174,6 +174,7 @@ export async function viewHome() {
         const hay = (g.title + ' ' + (g.description || '') + ' ' + g.authorName).toLowerCase();
         if (!hay.includes(q.toLowerCase())) return false;
       }
+      if (onlyFav && !favSet().has(g.id)) return false;
       if (genre && g.genre !== genre) return false;
       for (const d of devs) if (!(g.devices || []).includes(d)) return false;
       return true;
@@ -185,12 +186,12 @@ export async function viewHome() {
     // 条件をしぼっていないときだけ「人気」の棚を出す
     const popular = games.filter((g) => (g.likeCount || 0) + (g.playCount || 0) > 0)
       .sort((a, b) => ((b.likeCount || 0) * 3 + (b.playCount || 0)) - ((a.likeCount || 0) * 3 + (a.playCount || 0))).slice(0, 4);
-    const filtering = q || genre || devs.size;
+    const filtering = q || genre || devs.size || onlyFav;
     shelf.replaceChildren(...(!filtering && games.length >= 5 && popular.length >= 2
       ? [h('h2', { class: 'shelf-title' }, '🔥 人気のゲーム'), h('div', { class: 'grid' }, popular.map((g) => gameCard(g))), h('h2', { class: 'shelf-title' }, '🆕 みんなのゲーム')]
       : []));
     if (!list.length) {
-      grid.replaceChildren(empty(games.length ? '条件に合うゲームがありません' : 'まだゲームがありません。最初の1本を投稿してみよう!',
+      grid.replaceChildren(empty(games.length ? (onlyFav ? 'お気に入りはまだありません。ゲームの ☆ を押すと、ここに集まります' : '条件に合うゲームがありません') : 'まだゲームがありません。最初の1本を投稿してみよう!',
         h('a', { class: 'btn primary', href: '#/post' }, 'ゲームを投稿する')));
     }
   };
@@ -200,14 +201,17 @@ export async function viewHome() {
     h('option', { value: '' }, 'ジャンル: すべて'), GENRES.map((x) => h('option', { value: x }, x)));
   const sortSel = h('select', { onChange: (e) => { sort = e.target.value; render(); } },
     h('option', { value: 'new' }, '新着順'), h('option', { value: 'pop' }, '人気順(いいね)'), h('option', { value: 'play' }, '遊ばれた順'));
-  const chips = DEVICES.map((d) => {
+  const favChip = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onClick: () => {
+    onlyFav = !onlyFav; favChip.classList.toggle('on', onlyFav); favChip.setAttribute('aria-pressed', onlyFav); render();
+  } }, '⭐ お気に入り');
+  const chips = [favChip, ...DEVICES.map((d) => {
     const b = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onClick: () => {
       if (devs.has(d.id)) devs.delete(d.id); else devs.add(d.id);
       b.classList.toggle('on', devs.has(d.id)); b.setAttribute('aria-pressed', devs.has(d.id));
       render();
     } }, d.label + 'で遊べる');
     return b;
-  });
+  })];
 
   const el = h('div', { class: 'page' },
     h('section', { class: 'hero' },
@@ -221,6 +225,10 @@ export async function viewHome() {
   render();
   return { el, title: '' };
 }
+
+// ---------- お気に入り(この端末だけに保存) ----------
+function favSet() { try { return new Set(JSON.parse(localStorage.getItem('gh_favs') || '[]')); } catch { return new Set(); } }
+function favSave(set) { try { localStorage.setItem('gh_favs', JSON.stringify([...set])); } catch {} }
 
 // ---------- 遊ばれた回数(同じ画面では1回だけ数える) ----------
 function countPlay(id) {
@@ -452,9 +460,15 @@ export async function viewGame(id) {
       try { await api.deleteGame(g.id); toast('削除しました'); go('#/'); } catch (e) { toast(e.message, 'err'); }
     } }, '🗑 削除') : null,
   ].filter(Boolean);
+  const favBtn = h('button', { class: 'btn', type: 'button', onClick: () => {
+    const f = favSet(); if (f.has(g.id)) f.delete(g.id); else f.add(g.id);
+    favSave(f); paintFav(); toast(f.has(g.id) ? 'お気に入りに入れました(この端末だけ)' : 'お気に入りから外しました');
+  } });
+  const paintFav = () => { favBtn.textContent = favSet().has(g.id) ? '⭐ お気に入り済み' : '☆ お気に入り'; };
+  paintFav();
   const actions = h('div', { class: 'actions' },
     h('div', { class: 'row wrap' },
-      likeBtn,
+      likeBtn, favBtn,
       h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g) }, '🔗 共有'),
       h('a', { class: 'btn', href: '#/post?parent=' + g.id }, '🔧 改良版を投稿')),
     h('div', { class: 'row wrap actions-sub' },
