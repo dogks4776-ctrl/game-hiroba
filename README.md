@@ -33,7 +33,7 @@ python3 -m http.server 8000
 1. https://console.firebase.google.com で「プロジェクトを追加」(Googleアナリティクスはオフでよい)
 2. **Authentication** → 「始める」→ ログイン方法で **「メール / パスワード」** を有効にする
    - 「メールリンク」はオフのままでよい
-   - ※ サイトではメールアドレスを使わず、ユーザー名を内部で `ユーザー名@gamehub-user.example` に変換して使います(メールは送られません)
+   - ※ サイトではメールアドレスを使わず、ユーザー名を内部のログインIDに変換して使います(メールは送られません)。半角英数字(3〜16文字)の名前は `名前@gamehub-user.example`、日本語などそれ以外の名前は、名前から作った `h…@gamehub-user.example` というIDになります
 3. **Firestore Database** → 「データベースを作成」→ 本番モードで、場所は `asia-northeast1`(東京)
 4. 「ルール」タブを開き、`firestore.rules` の中身を全部貼り付けて「公開」
 5. ⚙ プロジェクトの設定 → 「マイアプリ」→ ウェブアプリ(`</>`)を追加 → 表示された設定の値を `public/config.js` の `firebaseConfig` に貼り付け
@@ -49,7 +49,7 @@ python3 -m http.server 8000
 
 ## 3. 管理者になる
 1. サイトで自分のアカウントを登録する
-2. Firebase コンソール → Authentication → 「ユーザー」で自分のユーザー(`ユーザー名@gamehub-user.example`)の **ユーザーUID** をコピー
+2. Firebase コンソール → Authentication → 「ユーザー」で自分のユーザー(`…@gamehub-user.example`。日本語の名前の人は `h` で始まるID)の **ユーザーUID** をコピー。迷ったら、Firestore の `users` で、自分の名前(username)が入っているドキュメントのIDが、そのままUIDです
 3. Firestore Database → 「コレクションを開始」→ コレクションID `admins` → ドキュメントID に **さっきのUID** → フィールドは何でもよい(例: `ok` = `true`)→ 保存
 4. サイトを開き直す → ヘッダーに「管理」が出ます(通報の確認、ゲーム・コメントの削除や非表示)
 
