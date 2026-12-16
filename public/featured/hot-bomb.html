@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ホットボム</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1a0f24;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;color:#fff}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;left:0;right:0;top:0;padding:8px 12px;display:flex;justify-content:space-between;gap:10px;pointer-events:none;font-weight:800;text-shadow:0 2px 6px #000}
+#msg{position:fixed;left:0;right:0;top:46px;text-align:center;font-size:20px;font-weight:900;text-shadow:0 2px 8px #000;pointer-events:none}
+#dash{position:fixed;right:18px;bottom:18px;width:96px;height:96px;border-radius:50%;border:3px solid rgba(255,255,255,.5);background:rgba(255,120,60,.85);color:#fff;font-size:17px;font-weight:900;touch-action:manipulation}
+#dash[disabled]{opacity:.35}
+#ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,5,20,.82);padding:14px;z-index:4}
+#ov .box{width:min(480px,100%);background:#2a1740;border:1px solid rgba(255,255,255,.25);border-radius:18px;padding:16px;max-height:100%;overflow:auto}
+#ov h2{margin:0 0 8px}#ov p{margin:6px 0;color:#e5d6ff}
+.btn{min-height:48px;border-radius:12px;border:0;background:linear-gradient(90deg,#ff5a8a,#ff9a4a);color:#fff;font-size:17px;font-weight:800;padding:8px 18px;touch-action:manipulation}
+.pl{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.08);margin:5px 0}
+.dot{width:18px;height:18px;border-radius:50%;flex:none}.nm{flex:1;font-weight:700}
+.hide{display:none!important}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud"><span id="alive"></span><span id="fuse"></span></div>
+<div id="msg"></div>
+<button id="dash" class="hide">ダッシュ</button>
+<div id="ov"><div class="box"><h2>💣 ホットボム</h2><p id="ovMsg">つなぎ中…</p><div id="ovList"></div><div id="ovBtns"></div></div></div>
+<script>
+(function(){
+var R=window.GameHub&&GameHub.room,$=function(i){return document.getElementById(i)};
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]})}
+var COLORS=['#ff5d6c','#4aa8ff','#4fd37a','#ffd23f','#c06bff','#ff9a3d','#3fe0d0','#f78fd1'];
+var AW=800,AH=600,CX=400,CY=300,AR=270,PIL=[{x:400,y:300,r:34},{x:250,y:200,r:22},{x:550,y:400,r:22}];
+var cv=$('c'),ctx=cv.getContext('2d'),W,H,dpr,sc=1,ox=0,oy=0;
+function resize(){dpr=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;sc=Math.min(W/AW,H/AH)*.98;ox=(W-AW*sc)/2;oy=(H-AH*sc)/2+10}
+addEventListener('resize',resize);resize();
+var players=[],me=null,hostId='',isHost=false,P={},phase='idle',holder=null,fuseEnd=0,frozenUntil=0,wins={},lastPass=0,dashT=0,dashCd=0,keys={},joy={x:0,y:0,id:null,cx:0,cy:0},sendT=0,lastT=performance.now(),booms=[];
+var HS={fuseEnd:0,immune:0,over:false};
+function nameOf(id){var p=players.filter(function(q){return q.id===id})[0];return p?p.name:'?'}
+function colOf(id){var p=players.filter(function(q){return q.id===id})[0];return COLORS[(p?p.index:0)%8]}
+function conn(id){var p=players.filter(function(q){return q.id===id})[0];return p&&p.connected}
+function aliveIds(){return Object.keys(P).filter(function(id){return !P[id].dead&&conn(id)})}
+function say(t,ms){$('msg').textContent=t;clearTimeout(say.t);if(ms)say.t=setTimeout(function(){$('msg').textContent=''},ms)}
+function setOv(msg,list,btns){
+  $('ov').classList.remove('hide');$('ovMsg').innerHTML=msg;$('ovList').innerHTML=list||'';
+  var b=$('ovBtns');b.innerHTML='';(btns||[]).forEach(function(x){var e=document.createElement('button');e.className='btn';e.textContent=x.t;e.onclick=x.f;b.appendChild(e)});
+}
+function scoreList(){return players.map(function(p){return '<div class="pl"><span class="dot" style="background:'+COLORS[p.index%8]+'"></span><span class="nm">'+esc(p.name)+(p.id===me.id?'(あなた)':'')+'</span><span>🏆 '+(wins[p.id]||0)+'</span></div>'}).join('')}
+
+// ---------- ホスト ----------
+function hostRound(){
+  var live=players.filter(function(p){return p.connected});
+  if(live.length<2){setOv('2人以上いないと遊べません。友達を呼んでね。',scoreList(),[]);return}
+  HS.over=false;
+  var ids=live.map(function(p){return p.id});
+  var pos={};ids.forEach(function(id,i){var a=i/ids.length*6.283;pos[id]=[Math.round(CX+Math.cos(a)*190),Math.round(CY+Math.sin(a)*190)]});
+  var h=ids[Math.floor(Math.random()*ids.length)];
+  var m={t:'round',ids:ids,pos:pos,h:h,left:rndFuse(ids.length)};
+  R.send(m);onRound(m);
+}
+function rndFuse(n){return (9+Math.random()*7)*1000}
+function hostTick(){
+  if(!isHost||phase!=='play'||HS.over)return;
+  // 切断した人の処理
+  Object.keys(P).forEach(function(id){if(!P[id].dead&&!conn(id)){var m={t:'boom',v:id,left:0,quiet:true};R.send(m);onBoom(m);afterBoom()}});
+  if(phase!=='play')return;
+  if(holder&&Date.now()>=fuseEnd&&Date.now()>frozenUntil){var m2={t:'boom',v:holder};R.send(m2);onBoom(m2);afterBoom()}
+}
+function afterBoom(){
+  var al=aliveIds();
+  if(al.length<=1){HS.over=true;var w=al[0]||null;var m={t:'win',id:w};R.send(m);onWin(m);return}
+  if(holder!==null)return;
+  setTimeout(function(){if(HS.over||phase!=='play'||holder!==null)return;var m={t:'bomb',h:al[Math.floor(Math.random()*al.length)],left:rndFuse(al.length)*Math.max(.55,al.length/8)};
+    var al2=aliveIds();if(al2.indexOf(m.h)<0)m.h=al2[0];R.send(m);onBomb(m)},2200);
+}
+function onHostMsg(from,d){
+  if(d.t==='pass'&&phase==='play'&&!HS.over&&from===holder&&Date.now()>frozenUntil&&Date.now()>HS.immune){
+    var a=P[from],b=P[d.to];if(!a||!b||b.dead)return;
+    if(Math.hypot(a.x-b.x,a.y-b.y)>66)return;
+    HS.immune=Date.now()+900;var m={t:'pass',to:d.to,from:from};R.send(m);onPass(m);
+  }
+}
+
+// ---------- 受信反映 ----------
+function onRound(m){
+  phase='play';P={};wins=wins||{};
+  m.ids.forEach(function(id){var p=m.pos[id];P[id]={x:p[0],y:p[1],tx:p[0],ty:p[1],dead:false,seen:false}});
+  players.forEach(function(p){if(!P[p.id])P[p.id]={x:CX,y:CY,tx:CX,ty:CY,dead:true,seen:false}});
+  booms=[];$('ov').classList.add('hide');$('dash').classList.remove('hide');dashCd=0;
+  onBomb({h:m.h,left:m.left});
+  frozenUntil=Date.now()+2500;say('よーい…',1800);
+  if(isHost)frozenUntil=Date.now()+2500;
+}
+function onBomb(m){holder=m.h;fuseEnd=Date.now()+m.left;frozenUntil=Date.now()+1200;if(isHost){HS.immune=Date.now()+900;frozenUntil=Date.now()+1200}say(holder===me.id?'💣 爆弾を持ってる! だれかにさわって!':nameOf(holder)+' が爆弾を持ってる!',2200)}
+function onPass(m){holder=m.to;lastPass=Date.now();if(m.to===me.id)say('💣 わたされた! にげるか、わたし返せ!',1800)}
+function onBoom(m){
+  var p=P[m.v];if(!p)return;p.dead=true;booms.push({x:p.x,y:p.y,t:0,col:colOf(m.v)});
+  if(!m.quiet)say('💥 '+nameOf(m.v)+' がドカン!',2000);
+  if(m.v===me.id)say('💥 ドカン! 観戦してね',3000);
+  if(holder===m.v){holder=null;fuseEnd=Date.now()+1e9}
+}
+function onWin(m){
+  phase='over';$('dash').classList.add('hide');if(m.id)wins[m.id]=(wins[m.id]||0)+1;
+  setOv(m.id?'🏆 '+esc(nameOf(m.id))+' の勝ち!':'引き分け!','<br>'+scoreList(),isHost?[{t:'🔁 次のラウンド',f:hostRound}]:[]);
+  if(!isHost)$('ovBtns').innerHTML='<p>ホストが次のラウンドを始めるのを待ってね</p>';
+}
+
+// ---------- 入力 ----------
+addEventListener('keydown',function(e){keys[e.code]=true;if(e.code==='Space')doDash()});addEventListener('keyup',function(e){keys[e.code]=false});
+function doDash(){if(phase!=='play'||dashCd>0||!P[me.id]||P[me.id].dead)return;dashT=.35;dashCd=2.5}
+$('dash').addEventListener('pointerdown',function(e){e.preventDefault();doDash()});
+cv.addEventListener('pointerdown',function(e){if(joy.id!==null)return;joy.id=e.pointerId;joy.cx=e.clientX;joy.cy=e.clientY;joy.x=joy.y=0;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',function(e){if(e.pointerId!==joy.id)return;var dx=e.clientX-joy.cx,dy=e.clientY-joy.cy,l=Math.hypot(dx,dy);if(l>50){joy.cx+=dx/l*(l-50);joy.cy+=dy/l*(l-50);dx=dx/l*50;dy=dy/l*50}joy.x=dx/50;joy.y=dy/50});
+function je(e){if(e.pointerId===joy.id){joy.id=null;joy.x=joy.y=0}}cv.addEventListener('pointerup',je);cv.addEventListener('pointercancel',je);
+
+function clampArena(p){
+  var dx=p.x-CX,dy=p.y-CY,l=Math.hypot(dx,dy);if(l>AR-16){p.x=CX+dx/l*(AR-16);p.y=CY+dy/l*(AR-16)}
+  PIL.forEach(function(c){var ex=p.x-c.x,ey=p.y-c.y,d=Math.hypot(ex,ey),r=c.r+16;if(d<r&&d>0){p.x=c.x+ex/d*r;p.y=c.y+ey/d*r}});
+}
+function frame(t){
+  var dt=Math.min(.05,(t-lastT)/1000);lastT=t;
+  var m=me&&P[me.id];
+  if(m&&phase==='play'){
+    if(!m.dead){
+      var ix=joy.x+((keys.KeyD||keys.ArrowRight)?1:0)-((keys.KeyA||keys.ArrowLeft)?1:0),iy=joy.y+((keys.KeyS||keys.ArrowDown)?1:0)-((keys.KeyW||keys.ArrowUp)?1:0);
+      var l=Math.hypot(ix,iy);if(l>1){ix/=l;iy/=l}
+      var sp=(holder===me.id?215:195)*(dashT>0?2.2:1);
+      m.x+=ix*sp*dt;m.y+=iy*sp*dt;clampArena(m);
+    }
+    dashT=Math.max(0,dashT-dt);dashCd=Math.max(0,dashCd-dt);
+    sendT+=dt;if(sendT>.06){sendT=0;R.sendFast({t:'p',x:Math.round(m.x),y:Math.round(m.y)})}
+    Object.keys(P).forEach(function(id){if(id===me.id)return;var p=P[id];if(p.seen){p.x+=(p.tx-p.x)*Math.min(1,dt*14);p.y+=(p.ty-p.y)*Math.min(1,dt*14)}});
+    // 爆弾をわたす
+    if(holder===me.id&&!m.dead&&Date.now()>frozenUntil&&Date.now()-lastPass>900){
+      Object.keys(P).forEach(function(id){var q=P[id];if(id===me.id||q.dead)return;if(Math.hypot(q.x-m.x,q.y-m.y)<40){lastPass=Date.now();var d={t:'pass',to:id};if(isHost)onHostMsg(me.id,d);else R.send(d,hostId)}});
+    }
+    $('dash').disabled=dashCd>0;$('dash').textContent=dashCd>0?Math.ceil(dashCd):'ダッシュ';
+    $('alive').textContent='のこり '+aliveIds().length+'人';
+    var left=Math.max(0,fuseEnd-Date.now());$('fuse').textContent=holder?(left<4000?'🔥🔥🔥':left<8000?'🔥':'💣'):'';
+  }
+  booms.forEach(function(b){b.t+=dt});booms=booms.filter(function(b){return b.t<1});
+  draw(t);requestAnimationFrame(frame);
+}
+function face(x,y,col,name,isHolder,alpha){
+  ctx.save();ctx.globalAlpha=alpha;
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(x,y+15,15,5,0,0,6.3);ctx.fill();
+  ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,y,16,0,6.3);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.3)';ctx.beginPath();ctx.arc(x-6,y-7,5,0,6.3);ctx.fill();
+  ctx.fillStyle='#2a1740';ctx.beginPath();ctx.arc(x-5,y-1,2.6,0,6.3);ctx.arc(x+5,y-1,2.6,0,6.3);ctx.fill();
+  ctx.fillStyle='rgba(255,100,140,.55)';ctx.beginPath();ctx.arc(x-10,y+5,3.2,0,6.3);ctx.arc(x+10,y+5,3.2,0,6.3);ctx.fill();
+  ctx.strokeStyle='#2a1740';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y+4,4,.2,2.9);ctx.stroke();
+  if(isHolder){var left=Math.max(0,fuseEnd-Date.now()),fl=left<4000?Math.floor(Date.now()/110)%2:left<8000?Math.floor(Date.now()/260)%2:0;
+    ctx.fillStyle=fl?'#ff3b3b':'#16121c';ctx.beginPath();ctx.arc(x,y-30,12,0,6.3);ctx.fill();ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+5,y-40);ctx.lineTo(x+9,y-46);ctx.stroke();
+    ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.arc(x+10,y-47,3+Math.random()*2,0,6.3);ctx.fill()}
+  ctx.globalAlpha=1;ctx.font='700 12px system-ui,sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText(name,x,y+32);ctx.restore();
+}
+function draw(t){
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#1a0f24';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(ox,oy);ctx.scale(sc,sc);
+  var g=ctx.createRadialGradient(CX,CY,40,CX,CY,AR);g.addColorStop(0,'#4a2c6e');g.addColorStop(1,'#33204f');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(CX,CY,AR,0,6.3);ctx.fill();
+  ctx.strokeStyle='#ff9a4a';ctx.lineWidth=6;ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.07)';ctx.lineWidth=2;[90,180].forEach(function(r){ctx.beginPath();ctx.arc(CX,CY,r,0,6.3);ctx.stroke()});
+  PIL.forEach(function(c){ctx.fillStyle='#5b3a86';ctx.beginPath();ctx.arc(c.x,c.y,c.r,0,6.3);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.2)';ctx.lineWidth=3;ctx.stroke()});
+  if(me&&phase!=='idle'){
+    var ids=Object.keys(P).sort(function(a,b){return P[a].y-P[b].y});
+    ids.forEach(function(id){var p=P[id];if(p.dead)return;if(id!==me.id&&!p.seen)return;face(p.x,p.y,colOf(id),nameOf(id)+(id===me.id?'★':''),holder===id,1)});
+    booms.forEach(function(b){var k=b.t;ctx.globalAlpha=1-k;ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.arc(b.x,b.y,20+k*90,0,6.3);ctx.fill();ctx.fillStyle='#ff5a3a';ctx.beginPath();ctx.arc(b.x,b.y,10+k*60,0,6.3);ctx.fill();ctx.fillStyle=b.col;for(var i=0;i<8;i++){var a=i*.785;ctx.beginPath();ctx.arc(b.x+Math.cos(a)*k*120,b.y+Math.sin(a)*k*120,5,0,6.3);ctx.fill()}ctx.globalAlpha=1});
+  }
+  ctx.restore();
+  if(joy.id!==null){ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(joy.cx,joy.cy,50,0,6.3);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.35)';ctx.beginPath();ctx.arc(joy.cx+joy.x*50,joy.cy+joy.y*50,24,0,6.3);ctx.fill()}
+}
+
+// ---------- 通信 ----------
+if(!R){setOv('このゲームは、みんなで遊ぶ対戦ゲームです。サイトのゲームページから「部屋」に入って遊んでね。',''); }
+else{
+  R.onReady(function(info){
+    players=info.players;me=info.me;isHost=!!info.isHost;var h=players.filter(function(p){return p.isHost})[0];hostId=h?h.id:(info.hostId||me.id);
+    requestAnimationFrame(frame);
+    if(info.solo){setOv('ひとりでは遊べません。2人以上で「部屋」に入ってね。','');return}
+    if(isHost){setOv('<b>ルール</b><br>爆弾を持っている人は、ほかの人にさわるとわたせます。ドカンとなったときに持っていたらアウト。最後まで残った人が勝ち!<br>ダッシュは2.5秒ごとに使えます。',scoreList(),[{t:'💣 ゲームスタート',f:hostRound}]);setInterval(hostTick,100)}
+    else setOv('ホストがスタートするのを待っています…<br><b>ルール</b>: 爆弾を持っていたら、ほかの人にさわってわたそう。ドカンのときに持っていたらアウト! 最後まで残った人が勝ち。',scoreList());
+  });
+  R.onPlayers(function(list){players=list});
+  R.onMessage(function(from,d){
+    if(!d||!me)return;
+    if(d.t==='p'){var p=P[from];if(p&&!p.dead){p.tx=d.x;p.ty=d.y;if(!p.seen){p.x=d.x;p.y=d.y;p.seen=true}if(isHost){}}return}
+    if(isHost){if(d.t==='pass')onHostMsg(from,d);return}
+    if(d.t==='round')onRound(d);else if(d.t==='bomb')onBomb(d);else if(d.t==='pass')onPass(d);else if(d.t==='boom')onBoom(d);else if(d.t==='win')onWin(d);
+  });
+}
+})();
+</script></body></html>
