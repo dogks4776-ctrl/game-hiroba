@@ -316,7 +316,7 @@ export async function viewGame(id) {
   playBtn.addEventListener('click', () => start());
 
   // --- 対戦(部屋): 部屋をつくる / 合言葉で入る → ロビー → スタート ---
-  const multi = MULTI_ON && g.multi && g.type === 'html' ? { min: 2, max: Math.min(8, Math.max(2, Number(g.multi.max) || 2)) } : null;
+  const multi = MULTI_ON && g.multi && g.type === 'html' ? { min: Math.max(2, Math.min(8, Number(g.multi.min) || 2)), max: Math.min(8, Math.max(2, Number(g.multi.max) || 2)) } : null;
   let room = null;
   let roomOffs = [];
   const leaveRoom = async () => {

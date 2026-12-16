@@ -6,7 +6,29 @@
     "controls": "画面をタップでブロックを落とす(PCはスペースキー)",
     "file": "stack-tower.html",
     "genre": "アクション",
-    "devices": ["ipad", "phone", "pc"],
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
     "createdAt": 1797417600000
+  },
+  {
+    "id": "f-starship-wolf",
+    "title": "宇宙人狼 スターシップ・ウルフ",
+    "description": "宇宙船の中に、クルーに化けたインポスターがいる!クルーはタスクをこなしながらインポスターを探し、インポスターはバレないようにクルーをキルします。遺体を見つけたら通報して、みんなで話し合って投票。3〜8人でオンライン対戦。",
+    "controls": "左の画面をドラッグで移動(PCはWASD/矢印)。右下のボタンでタスク・キル・通報など。3人以上で、同じWi-Fiに入って遊んでね。",
+    "file": "starship-wolf.html",
+    "genre": "カード・ボード",
+    "devices": [
+      "ipad",
+      "phone",
+      "pc"
+    ],
+    "multi": {
+      "min": 3,
+      "max": 8
+    },
+    "createdAt": 1797504000000
   }
 ]
