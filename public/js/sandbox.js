@@ -59,7 +59,8 @@ const SHIM = `(function(){
   // 5) 対戦:  GameHub.room  (部屋に入って遊んでいるときだけ有効。active が true なら対戦中)
   var rmInfo=null,rmMsg=[],rmPl=[],rmReady=[];
   window.GameHub.room={
-    get active(){return !!rmInfo},
+    get active(){return !!rmInfo&&!rmInfo.solo},
+    get solo(){return !!(rmInfo&&rmInfo.solo)},
     get code(){return rmInfo?rmInfo.code:''},
     get me(){return rmInfo?rmInfo.me:null},
     get players(){return rmInfo?rmInfo.players:[]},
@@ -140,6 +141,10 @@ export function createPlayer(game, source, handlers = {}) {
     if (handlers.room) {
       if (d.type === 'gh-room-hello') { gameReady = true; pushInfo(); queue.splice(0).forEach(toGame); }
       if (d.type === 'gh-room-send') handlers.room.send(d.data, typeof d.to === 'string' ? d.to : null, !!d.fast);
+    } else if (handlers.solo && d.type === 'gh-room-hello') {
+      // 「ひとりで遊ぶ」: 部屋なしで、自分1人だけの部屋として扱う(通信はしない)
+      const me = { id: 'solo', index: 0, name: handlers.soloName || 'あなた', isHost: true, connected: true };
+      toGame({ type: 'gh-room-info', info: { code: '', solo: true, me, players: [me], hostId: 'solo', isHost: true } });
     }
   };
   window.addEventListener('message', onMessage);

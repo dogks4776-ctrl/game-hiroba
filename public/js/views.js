@@ -276,14 +276,14 @@ export async function viewGame(id) {
     } catch (e) { toast(e.message, 'err'); }
   };
 
-  const start = async (liveRoom = null) => {
+  const start = async (liveRoom = null, solo = false) => {
     playBtn.disabled = true;
     playBtn.classList.add('busy');
     try {
       let src = '';
       if (g.type === 'html') src = await api.getSource(g);
       else if (!/^https:\/\//i.test(g.url || '')) throw new Error('このゲームのURLは安全ではないので開けません');
-      player = createPlayer(g, src, { onScore, room: liveRoom });
+      player = createPlayer(g, src, { onScore, room: liveRoom, solo, soloName: state.me ? (state.me.displayName || state.me.username) : 'あなた' });
       if (!liveRoom || liveRoom.isHost) countPlay(g.id);
       stage.replaceChildren(player.el);
       let paused = false;
@@ -294,6 +294,7 @@ export async function viewGame(id) {
       bar.replaceChildren(
         player.supportsPause && !liveRoom ? pauseBtn : null,
         h('button', { class: 'btn', type: 'button', onClick: () => player.toggleFullscreen() }, '⛶ 全画面'),
+        solo && multi ? h('button', { class: 'btn', type: 'button', onClick: () => { if (player) { player.destroy(); player = null; } bar.replaceChildren(); showEntry(); } }, '🚪 対戦メニューにもどる') : null,
         liveRoom
           ? h('button', { class: 'btn', type: 'button', onClick: async () => { if (!confirm('部屋を出ますか?(ほかの人のゲームも終わります)')) return; if (player) { player.destroy(); player = null; } bar.replaceChildren(); await leaveRoom(); showEntry(); } }, '🚪 部屋を出る')
           : h('button', { class: 'btn', type: 'button', onClick: () => { paused = false; pauseBtn.textContent = '⏸ 一時停止'; player.reload(); } }, '↻ はじめから'),
@@ -365,13 +366,14 @@ export async function viewGame(id) {
       h('div', { class: 'row wrap center' }, startBtn,
         h('button', { class: 'btn ghost', type: 'button', onClick: async () => { await leaveRoom(); showEntry(); } }, '部屋を出る'))));
   }
+  const soloBtn = () => h('button', { class: 'btn big', type: 'button', onClick: () => { stage.classList.remove('lobby-mode'); start(null, true); } }, '🎮 ひとりで遊ぶ');
   function showEntry() {
     stage.classList.add('lobby-mode');
     if (!state.me) {
       stage.replaceChildren(h('div', { class: 'lobby' },
-        h('h3', { class: 'center' }, '👥 みんなで対戦するゲーム'),
-        h('p', { class: 'muted center' }, '対戦するには、ログインが必要です。'),
-        h('div', { class: 'row center' }, h('a', { class: 'btn primary big', href: loginUrl(location.hash) }, 'ログイン・登録'))));
+        h('h3', { class: 'center' }, '👥 みんなで対戦できるゲーム'),
+        h('p', { class: 'muted center' }, '友達と対戦するには、ログインが必要です。ひとりで遊ぶだけなら、ログインはいりません。'),
+        h('div', { class: 'row center wrap' }, h('a', { class: 'btn primary big', href: loginUrl(location.hash) }, 'ログイン・登録'), soloBtn())));
       return;
     }
     const prefill = (new URLSearchParams((location.hash.split('?')[1] || ''))).get('room') || '';
@@ -395,7 +397,9 @@ export async function viewGame(id) {
       h('h3', { class: 'center' }, '👥 みんなで対戦 (' + (multi.min === multi.max ? multi.max + '人' : multi.min + '〜' + multi.max + '人') + ')'),
       h('p', { class: 'muted center' }, '1人が「部屋をつくる」→ 友達は合言葉を入れて「入る」→ 全員つながったらスタート!'),
       h('div', { class: 'row center' }, makeBtn),
-      h('div', { class: 'row center wrap' }, codeInput, joinBtn)));
+      h('div', { class: 'row center wrap' }, codeInput, joinBtn),
+      h('p', { class: 'muted center' }, 'ひとりで遊びたいときは、こちら ↓'),
+      h('div', { class: 'row center' }, soloBtn())));
   }
   if (multi) showEntry();
 
@@ -920,7 +924,8 @@ const MULTI_PROMPT = `このゲームを、ゲーム投稿サイトの「オン�
 3. 動きの情報は、1秒に10〜20回くらいまでにして、自分の画面では待たずに先に動かす(相手の動きは受け取った値に向かってなめらかに補間する)
 4. 勝ち負けは、各自が自分の結果を send して、全員分がそろったら表示する
 5. 誰かが切断したとき(connected: false)も、ゲームが固まらないようにする
-6. GameHub.room が無い(undefined)ときは「このゲームは対戦用です。ゲームのページから部屋に入ってね」と表示する
+6. 「ひとりで遊ぶ」でも同じ onReady が呼ばれます。そのとき info.solo が true で、players は自分1人だけ(自分がホスト)。1人でも遊べるように作る(人数がそろうまで待ち続けない。相手がいなければ、スコアアタックやCPU相手にする)
+   GameHub が無い(undefined)場所で開かれたときは、「このゲームは対戦用です。サイトのゲームページから遊んでね」と表示する
 7. これまでの条件(1つのHTMLで完結、タッチ操作対応、viewport設定など)もすべて守る
 
 整えたHTML全体を、説明を付けずに1つのコードブロックで出力してください。`;

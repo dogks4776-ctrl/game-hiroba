@@ -96,7 +96,7 @@ if (!R) {
     players = info.players; meId = info.me.id;
     players.forEach(function (p) { scores[p.id] = 0; });
     render();
-    $('msg').textContent = info.isHost ? 'まもなくスタート…' : 'ホストの合図を待っています…';
+    $('msg').textContent = info.solo ? 'ひとりモード: タップ数のスコアアタック!' : info.isHost ? 'まもなくスタート…' : 'ホストの合図を待っています…';
     if (info.isHost) setTimeout(function () { R.send({ t: 'go' }); begin(); }, 2000);
   });
   R.onPlayers(function (list) { players = list; render(); check(); });
