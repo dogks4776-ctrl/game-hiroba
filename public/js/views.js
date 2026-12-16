@@ -593,9 +593,10 @@ export async function viewEditor({ id = null, parentId = null }) {
     e.target.value = '';
   } });
 
+  let originalSource = '';
   if (editing && game.type === 'html') {
     code.value = '読み込み中…'; code.disabled = true;
-    api.getSource(game).then((s) => { code.value = s; code.disabled = false; updInfo(); paintChecks(); }).catch(() => { code.value = ''; code.disabled = false; toast('ゲームのコードを読み込めませんでした', 'err'); });
+    api.getSource(game).then((s) => { originalSource = s; code.value = s; code.disabled = false; updInfo(); paintChecks(); }).catch(() => { code.value = ''; code.disabled = false; toast('ゲームのコードを読み込めませんでした', 'err'); });
   }
 
   // モード切り替え
@@ -603,6 +604,13 @@ export async function viewEditor({ id = null, parentId = null }) {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', type: 'button', onClick: () => fileInput.click() }, '📁 HTMLファイルを選ぶ'),
       h('span', { class: 'muted' }, 'または下に貼り付け')),
+    editing && game.type === 'html' ? h('div', { class: 'panel' },
+      h('p', { class: 'muted' }, '🛟 差し替えると、いまのコードは元に戻せません。心配なときは先に保存しておこう。'),
+      h('button', { class: 'btn small', type: 'button', onClick: () => {
+        if (!originalSource) return toast('まだ読み込み中です', 'err');
+        const a = h('a', { href: URL.createObjectURL(new Blob([originalSource], { type: 'text/html' })), download: (game.title || 'game').replace(/[^\w\u3040-\u9fff-]+/g, '_') + '-backup.html' });
+        document.body.append(a); a.click(); a.remove(); toast('いまのコードを保存しました', 'ok');
+      } }, '💾 いまのコードを保存(バックアップ)')) : null,
     editing ? h('p', { class: 'muted' }, 'ゲームのコードを差し替えるには、下のコードを全部消して新しいコードを貼る(またはファイルを選ぶ)→「更新する」を押します。') : null,
     fileInput, code, codeInfo, checkBox);
   const urlBox = h('div', { class: 'stack' },
