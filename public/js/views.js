@@ -16,7 +16,7 @@ import {
 const deviceLabel = (id) => (DEVICES.find((d) => d.id === id) || {}).label || id;
 const thumbCache = new Map();
 function safeThumb(g) {
-  if (typeof g.thumb === 'string' && g.thumb.startsWith('data:image/')) return g.thumb;
+  if (typeof g.thumb === 'string' && (g.thumb.startsWith('data:image/') || (g.featured && g.thumb.startsWith('featured/thumbs/')))) return g.thumb;
   if (!thumbCache.has(g.title)) thumbCache.set(g.title, defaultThumb(g.title));
   return thumbCache.get(g.title);
 }

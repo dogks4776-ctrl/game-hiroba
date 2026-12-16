@@ -11,7 +11,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797417600000
+    "createdAt": 1797417600000,
+    "thumb": "featured/thumbs/stack-tower.jpg"
   },
   {
     "id": "f-starship-wolf",
@@ -29,7 +30,8 @@
       "min": 3,
       "max": 8
     },
-    "createdAt": 1797504000000
+    "createdAt": 1797504000000,
+    "thumb": "featured/thumbs/starship-wolf.jpg"
   },
   {
     "id": "f-hot-bomb",
@@ -47,7 +49,8 @@
       "min": 2,
       "max": 8
     },
-    "createdAt": 1797591000000
+    "createdAt": 1797591000000,
+    "thumb": "featured/thumbs/hot-bomb.jpg"
   },
   {
     "id": "f-pon-jump",
@@ -61,7 +64,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797592000000
+    "createdAt": 1797592000000,
+    "thumb": "featured/thumbs/pon-jump.jpg"
   },
   {
     "id": "f-mogura",
@@ -75,7 +79,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797593000000
+    "createdAt": 1797593000000,
+    "thumb": "featured/thumbs/mogura.jpg"
   },
   {
     "id": "f-number-merge",
@@ -89,7 +94,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797594000000
+    "createdAt": 1797594000000,
+    "thumb": "featured/thumbs/number-merge.jpg"
   },
   {
     "id": "f-pika-tap",
@@ -103,7 +109,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797595000000
+    "createdAt": 1797595000000,
+    "thumb": "featured/thumbs/pika-tap.jpg"
   },
   {
     "id": "f-balloon-panic",
@@ -117,7 +124,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797596000000
+    "createdAt": 1797596000000,
+    "thumb": "featured/thumbs/balloon-panic.jpg"
   },
   {
     "id": "f-memory-cards",
@@ -131,7 +139,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797597000000
+    "createdAt": 1797597000000,
+    "thumb": "featured/thumbs/memory-cards.jpg"
   },
   {
     "id": "f-snake",
@@ -145,7 +154,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797598000000
+    "createdAt": 1797598000000,
+    "thumb": "featured/thumbs/snake.jpg"
   },
   {
     "id": "f-block-break",
@@ -159,7 +169,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797599000000
+    "createdAt": 1797599000000,
+    "thumb": "featured/thumbs/block-break.jpg"
   },
   {
     "id": "f-star-shooter",
@@ -173,7 +184,8 @@
       "phone",
       "pc"
     ],
-    "createdAt": 1797600000000
+    "createdAt": 1797600000000,
+    "thumb": "featured/thumbs/star-shooter.jpg"
   },
   {
     "id": "f-reaction-duel",
@@ -191,7 +203,8 @@
     "multi": {
       "min": 2,
       "max": 8
-    }
+    },
+    "thumb": "featured/thumbs/reaction-duel.jpg"
   },
   {
     "id": "f-janken-survival",
@@ -209,7 +222,8 @@
     "multi": {
       "min": 2,
       "max": 8
-    }
+    },
+    "thumb": "featured/thumbs/janken-survival.jpg"
   },
   {
     "id": "f-number-hunt",
@@ -227,6 +241,7 @@
     "multi": {
       "min": 2,
       "max": 8
-    }
+    },
+    "thumb": "featured/thumbs/number-hunt.jpg"
   }
 ]
