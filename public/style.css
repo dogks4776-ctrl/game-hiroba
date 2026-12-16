@@ -276,3 +276,21 @@ blockquote { margin: .4rem 0; padding: .3rem .8rem; border-left: 3px solid var(-
 .field-note { margin: -.35rem 0 0; font-size: .82rem; color: var(--muted); line-height: 1.5; }
 .form-error { margin: 0; padding: .6rem .8rem; border-radius: 10px; background: rgba(255, 90, 110, .14); border: 1px solid rgba(255, 90, 110, .45); color: #ffb3bd; font-size: .92rem; line-height: 1.5; }
 :root[data-theme="light"] .form-error { background: #ffe9ed; border-color: #f0b3bd; color: #a8203a; }
+
+/* 見た目の整理 (デザイン調整) */
+label.multi-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; text-align: left; gap: .5rem; }
+label.multi-row input[type=checkbox] { flex: none; }
+.actions { display: flex; flex-direction: column; gap: .6rem; }
+.actions-sub { padding-top: .6rem; border-top: 1px solid var(--line); gap: .4rem; }
+.card-meta .likes { white-space: nowrap; flex: none; }
+.card-meta .by { min-width: 0; flex: 1; }
+.stamps .btn.stamp { white-space: nowrap; }
+.lobby .row.center.wrap { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  #demo-banner { font-size: .75rem; padding: .3rem .6rem; }
+  .hero { padding: 1rem; }
+  .card-meta { font-size: .78rem; }
+  .welcome .row { flex-wrap: wrap; }
+  .welcome .btn { flex: 1 1 auto; }
+  .btn.stamp { padding: .3rem .5rem; font-size: .8rem; }
+}

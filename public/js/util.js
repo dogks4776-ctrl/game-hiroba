@@ -80,6 +80,7 @@ export function chunkString(s, n) {
 export function toast(msg, kind = '') {
   const box = document.getElementById('toasts');
   const t = h('div', { class: 'toast ' + kind }, msg);
+  while (box.children.length >= 2) box.firstChild.remove();
   box.append(t);
   setTimeout(() => t.classList.add('out'), 3200);
   setTimeout(() => t.remove(), 3700);

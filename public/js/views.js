@@ -326,7 +326,7 @@ export async function viewGame(id) {
     }));
     roomOffs.push(room.on('linkfail', ({ pid, wasOpen }) => {
       const n = ((room && room.members.find((m) => m.pid === pid)) || {}).name || '友達';
-      toast(wasOpen ? n + 'さんとの接続が切れました' : n + 'さんとつながりませんでした(回線の相性かも)', 'err');
+      toast(wasOpen ? n + 'さんとの接続が切れました' : n + 'さんとつながりませんでした。全員が同じ Wi-Fi に入っているか確認してね', 'err');
     }));
   };
   function showLobby() {
@@ -351,7 +351,7 @@ export async function viewGame(id) {
       const ok = room.isHost && n >= multi.min && n <= multi.max && room.allConnected();
       startBtn.hidden = !room.isHost;
       startBtn.disabled = !ok;
-      hint.textContent = bad ? 'つながらなかった人がいます。いったん部屋を出て、作り直してみてね(別の Wi-Fi だとつながらないことがあります)'
+      hint.textContent = bad ? 'つながらなかった人がいます。全員が同じ Wi-Fi に入っているか確認して、いったん部屋を出て作り直してね'
         : !room.isHost ? 'ホストがスタートするのを待っています…'
         : n < multi.min ? '友達が入るのを待っています…(合言葉を教えてね)'
         : ok ? '全員つながりました! スタートできます' : 'つないでいます…(数秒かかります)';
@@ -363,6 +363,7 @@ export async function viewGame(id) {
       h('div', { class: 'room-code' }, room.code),
       h('div', { class: 'row wrap center' }, h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g, room.code) }, '🔗 URL・QRでさそう')),
       list, hint,
+      h('p', { class: 'field-note center' }, '💡 全員が同じ Wi-Fi に入っていると、いちばんつながりやすいです。別々の回線やテザリング(インターネット共有)では、つながらないことがあります。'),
       h('div', { class: 'row wrap center' }, startBtn,
         h('button', { class: 'btn ghost', type: 'button', onClick: async () => { await leaveRoom(); showEntry(); } }, '部屋を出る'))));
   }
@@ -396,6 +397,7 @@ export async function viewGame(id) {
     stage.replaceChildren(h('div', { class: 'lobby' },
       h('h3', { class: 'center' }, '👥 みんなで対戦 (' + (multi.min === multi.max ? multi.max + '人' : multi.min + '〜' + multi.max + '人') + ')'),
       h('p', { class: 'muted center' }, '1人が「部屋をつくる」→ 友達は合言葉を入れて「入る」→ 全員つながったらスタート!'),
+      h('p', { class: 'field-note center' }, '💡 いっしょに遊ぶ全員が、同じ Wi-Fi に入っていると、つながりやすいです。'),
       h('div', { class: 'row center' }, makeBtn),
       h('div', { class: 'row center wrap' }, codeInput, joinBtn),
       h('p', { class: 'muted center' }, 'ひとりで遊びたいときは、こちら ↓'),
@@ -440,22 +442,28 @@ export async function viewGame(id) {
   api.reactions(g.id).then((r) => { rx = r; paintStamps(); }).catch(() => {});
 
   // --- 操作ボタン類 ---
-  const actions = h('div', { class: 'row wrap' },
-    likeBtn,
-    h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g) }, '🔗 共有'),
-    h('a', { class: 'btn', href: '#/post?parent=' + g.id }, '🔧 改良版を投稿'),
-    h('button', { class: 'btn ghost', type: 'button', onClick: () => {
-      if (!state.me) return loginPrompt('通報するにはログインしてね');
-      reportDialog((reason) => api.report({ gameId: g.id, gameTitle: g.title, reason }));
-    } }, '🚩 通報'),
-    isOwner || isAdmin ? h('a', { class: 'btn', href: '#/edit/' + g.id }, '✏️ 編集・コード差し替え') : null,
-    isAdmin ? h('button', { class: 'btn', type: 'button', onClick: async () => {
+  const ownerBtns = [
+    isOwner || isAdmin ? h('a', { class: 'btn small', href: '#/edit/' + g.id }, '✏️ 編集・コード差し替え') : null,
+    isAdmin ? h('button', { class: 'btn small', type: 'button', onClick: async () => {
       try { await api.setHidden(g.id, !g.hidden); toast(g.hidden ? '表示にしました' : '非表示にしました'); location.reload(); } catch (e) { toast(e.message, 'err'); }
     } }, g.hidden ? '👁 表示にする' : '🙈 非表示にする') : null,
-    isOwner || isAdmin ? h('button', { class: 'btn danger', type: 'button', onClick: async () => {
+    isOwner || isAdmin ? h('button', { class: 'btn small danger', type: 'button', onClick: async () => {
       if (!confirm('このゲームを削除します。元に戻せません。よろしいですか?')) return;
       try { await api.deleteGame(g.id); toast('削除しました'); go('#/'); } catch (e) { toast(e.message, 'err'); }
-    } }, '🗑 削除') : null);
+    } }, '🗑 削除') : null,
+  ].filter(Boolean);
+  const actions = h('div', { class: 'actions' },
+    h('div', { class: 'row wrap' },
+      likeBtn,
+      h('button', { class: 'btn', type: 'button', onClick: () => shareDialog(g) }, '🔗 共有'),
+      h('a', { class: 'btn', href: '#/post?parent=' + g.id }, '🔧 改良版を投稿')),
+    h('div', { class: 'row wrap actions-sub' },
+      ...ownerBtns,
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn small ghost', type: 'button', onClick: () => {
+        if (!state.me) return loginPrompt('通報するにはログインしてね');
+        reportDialog((reason) => api.report({ gameId: g.id, gameTitle: g.title, reason }));
+      } }, '🚩 通報')));
 
   // --- コメント ---
   const commentList = h('div', { class: 'comments' });
@@ -969,7 +977,7 @@ if (window.GameHub) GameHub.submitScore(score);`;
       h('p', { class: 'muted' }, '遊ぶ流れ: ゲームのページで「部屋をつくる」→ 友達が合言葉(またはQR)で入る → 全員つながったらスタート。'),
       h('p', { class: 'muted' }, '作るとき: 下の文章を、ゲームを作った Claude に貼ると、対戦に対応した形にしてくれます。投稿の画面で「👥 対戦ゲーム」にチェックを入れて投稿します(コードに GameHub.room があれば自動でチェックが入ります)。'),
       h('pre', { class: 'codeblock' }, MULTI_PROMPT), h('div', { class: 'row wrap' }, copyMulti, copySample),
-      h('p', { class: 'muted' }, 'ログインした人だけが対戦に参加できます。学校や会社などの回線では、つながらないことがあります。')) : null,
+      h('p', { class: 'muted' }, 'ログインした人だけが対戦に参加できます。全員が同じ Wi-Fi に入っていると、いちばんつながりやすいです。別々の回線やテザリングでは、つながらないことがあります。')) : null,
     h('section', { class: 'panel stack' }, h('h3', {}, '5. 知っておくといいこと'),
       h('ul', {},
         h('li', {}, 'ゲームはサイトから隔離された小さな枠の中で動きます。そのため、ほかのサイトへの書き込みやログイン情報の読み取りはできません。'),
