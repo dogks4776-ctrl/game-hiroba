@@ -1130,6 +1130,36 @@ async function loadFeed() {
   return { top, byParent, gmap, games };
 }
 
+// 通知: 自分のポストへの返信・いいね、@名前 でのよびかけ(新しいルールは不要。見たところを端末に覚えておく)
+function computeNotifs(me, data) {
+  if (!me) return { items: [], unread: 0 };
+  const all = [...data.top, ...Object.values(data.byParent).flat()];
+  const mine = new Map(all.filter((p) => p.uid === me.uid).map((p) => [p.id, p]));
+  const nm = me.displayName || me.username || '';
+  let seenAt = 0, seenLikes = {};
+  try { seenAt = Number(localStorage.getItem('gh_nseen_' + me.uid)) || 0; seenLikes = JSON.parse(localStorage.getItem('gh_nlikes_' + me.uid) || '{}'); } catch { /* ignore */ }
+  const items = [];
+  for (const p of all) {
+    if (p.uid === me.uid) continue;
+    const isReply = p.parentId && mine.has(p.parentId);
+    const isMention = nm && (p.text || '').includes('@' + nm);
+    if (isReply || isMention) items.push({ type: isReply ? 'reply' : 'mention', p, at: p.createdAt, unread: p.createdAt > seenAt });
+  }
+  for (const [id, p] of mine) {
+    const n = (p.likedBy || []).filter((u) => u !== me.uid).length;
+    if (n > 0) items.push({ type: 'like', p, n, at: p.createdAt, unread: n > (seenLikes[id] || 0) });
+  }
+  items.sort((a, b) => (b.unread - a.unread) || b.at - a.at);
+  return { items, unread: items.filter((i) => i.unread).length, mine };
+}
+function markNotifsSeen(me, nf) {
+  try {
+    localStorage.setItem('gh_nseen_' + me.uid, String(Date.now()));
+    const likes = {}; for (const [id, p] of nf.mine) likes[id] = (p.likedBy || []).filter((u) => u !== me.uid).length;
+    localStorage.setItem('gh_nlikes_' + me.uid, JSON.stringify(likes));
+  } catch { /* ignore */ }
+}
+
 export async function viewFeed() {
   let data;
   try { data = await loadFeed(); } catch (e) {
@@ -1142,7 +1172,7 @@ export async function viewFeed() {
   }
   const me = state.me, isAdmin = !!(me && me.isAdmin);
   const list = h('div', { class: 'xlist' });
-  let shown = 40, tab = 'new', q = '', pending = null;
+  let shown = 40, tab = 'new', q = '', pending = null, notifBadge = null;
   const sameIds = (d) => d.top.map((x) => x.id).join() === data.top.map((x) => x.id).join();
   const refresh = async () => { try { data = await loadFeed(); pending = null; pill.classList.add('hide'); draw(); drawSide(); } catch (e) { toast(e.message, 'err'); } };
   const visible = () => {
@@ -1152,6 +1182,15 @@ export async function viewFeed() {
     return t;
   };
   const draw = () => {
+    if (notifBadge) { const u = computeNotifs(me, data).unread; notifBadge.textContent = u; notifBadge.classList.toggle('hide', !u || tab === 'notif'); }
+    if (tab === 'notif') {
+      const nf = computeNotifs(me, data);
+      const txt = (i) => i.type === 'like' ? '♥ ' + i.n + '人が、あなたのポストにいいねしました' : i.type === 'reply' ? '💬 ' + i.p.name + 'さんが返信しました' : '＠ ' + i.p.name + 'さんがあなたを呼びました';
+      list.replaceChildren(...(nf.items.length ? nf.items.map((i) => h('a', { class: 'xnotif' + (i.unread ? ' new' : ''), href: 'javascript:void(0)', onClick: (e) => { e.preventDefault(); const t = i.p.parentId ? (data.top.find((x) => x.id === i.p.parentId) || i.p) : i.p; tab = 'new'; q = (t.text || '').slice(0, 20); tabEls.forEach((b, k) => b.classList.toggle('on', tabs[k][0] === 'new')); shown = 40; draw(); drawSide(); window.scrollTo(0, 0); } },
+        h('b', {}, txt(i)), h('small', { class: 'muted' }, (i.p.text || '').slice(0, 60) || '(画像)'), h('small', { class: 'muted' }, ago(i.at)))) : [h('div', { class: 'empty' }, h('p', {}, 'まだ通知はありません。返信やいいねがつくと、ここに出ます'))]));
+      markNotifsSeen(me, nf);
+      return;
+    }
     const vs = visible();
     const els = vs.slice(0, shown).map((p) => postCard(p, { replies: data.byParent[p.id] || [], gmap: data.gmap, readonly: false, refresh, onTag: (t) => { q = t; shown = 40; draw(); drawSide(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }));
     list.replaceChildren(...(els.length ? els : [h('div', { class: 'empty' }, h('p', {}, q ? '見つかりませんでした' : 'まだ投稿がありません。最初のポストを書いてみよう!'))]),
@@ -1193,9 +1232,10 @@ export async function viewFeed() {
 
   // 上のタブと「新しい投稿」
   const tabs = [['new', 'おすすめ'], ['pop', '人気'], ['news', 'お知らせ']];
+  if (me) tabs.push(['notif', '🔔 通知']);
   const tabEls = tabs.map(([k, label]) => h('button', { type: 'button', class: 'xtab' + (k === tab ? ' on' : ''), onClick: () => {
     tab = k; shown = 40; tabEls.forEach((b, i) => b.classList.toggle('on', tabs[i][0] === k)); draw(); window.scrollTo(0, 0);
-  } }, h('span', {}, label)));
+  } }, h('span', {}, label), k === 'notif' ? (notifBadge = h('i', { class: 'xbadge hide' })) : null));
   const pill = h('button', { class: 'xpill hide', type: 'button', onClick: () => { if (pending) data = pending; pending = null; pill.classList.add('hide'); draw(); drawSide(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, '↑ 新しい投稿があります');
 
   // 右がわ

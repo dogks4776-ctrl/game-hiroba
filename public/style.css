@@ -447,3 +447,7 @@ main#app:has(.xwrap) { padding: 0; }
 
 .xtag{color:var(--accent,#4f8cff);text-decoration:none;font-weight:600}
 .xtag:hover{text-decoration:underline}
+
+.xbadge{font-style:normal;background:#e0245e;color:#fff;border-radius:99px;font-size:11px;padding:1px 6px;margin-left:4px}
+.xnotif{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-bottom:1px solid var(--line,#ddd3);color:inherit;text-decoration:none}
+.xnotif.new{background:rgba(79,140,255,.10)}
