@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>領地戦</title></head><body><script>
+/*@COMMON*/
+
+var N=G.net,SZ=12,DUR=60,ph='lobby',ids=[],owner=[],tleft=0,last=0,flash={},cdUntil=0,H={cd:{},lock:[],timer:null};
+function idxOf(id){return ids.indexOf(id)}
+function nb(i){var r=Math.floor(i/SZ),c=i%SZ,o=[];if(r>0)o.push(i-SZ);if(r<SZ-1)o.push(i+SZ);if(c>0)o.push(i-1);if(c<SZ-1)o.push(i+1);return o}
+function enclose(me){var seen={},q=[];
+ // 盤面の外がわから、じぶんの色以外のマスをたどって「外」を決める
+ for(var i=0;i<SZ*SZ;i++){var r=Math.floor(i/SZ),c=i%SZ;if((r===0||c===0||r===SZ-1||c===SZ-1)&&owner[i]!==me){seen[i]=1;q.push(i)}}
+ while(q.length){var x=q.pop();nb(x).forEach(function(y){if(!seen[y]&&owner[y]!==me){seen[y]=1;q.push(y)}})}
+ var out=[];for(var j=0;j<SZ*SZ;j++)if(!seen[j]&&owner[j]!==me)out.push(j);return out}
+function hostStart(){
+ var live=N.live().map(function(p){return p.id});owner=[];for(var i=0;i<SZ*SZ;i++)owner.push(-1);H.lock=[];H.cd={};
+ live.forEach(function(id,k){var a=k/live.length*6.2832-1.57,cx=Math.round(5.5+Math.cos(a)*4.2),cy=Math.round(5.5+Math.sin(a)*4.2);
+  [[0,0],[1,0],[0,1],[1,1]].forEach(function(d){var x=G.clamp(cx+d[0],0,SZ-1),y=G.clamp(cy+d[1],0,SZ-1);owner[y*SZ+x]=k})});
+ var m={t:'s',ids:live,owner:owner,dur:DUR};N.send(m);onStart(m);
+ clearTimeout(H.timer);H.timer=setTimeout(function(){var e={t:'e'};N.send(e);onEnd()},DUR*1000+300)}
+function onStart(m){ph='play';ids=m.ids;owner=m.owner.slice();tleft=m.dur;flash={};G.beep(660,.15)}
+function onEnd(){ph='end';G.beep(880,.3)}
+function hostClaim(from,i){if(ph!=='play')return;var me=idxOf(from),now=Date.now();if(me<0||owner[i]===me||i<0||i>=SZ*SZ)return;
+ if(H.cd[from]&&now<H.cd[from])return;if(H.lock[i]&&now<H.lock[i])return;
+ if(!nb(i).some(function(y){return owner[y]===me}))return;
+ H.cd[from]=now+120;owner[i]=me;H.lock[i]=now+1200;var ch=[[i,me]];
+ enclose(me).forEach(function(j){owner[j]=me;ch.push([j,me])});
+ var m={t:'c',ch:ch};N.send(m);onChange(m)}
+function onChange(m){m.ch.forEach(function(c){owner[c[0]]=c[1];flash[c[0]]=.35});G.beep(420+Math.min(m.ch.length,10)*40,.05)}
+function cnt(){var c=ids.map(function(){return 0});owner.forEach(function(o){if(o>=0)c[o]++});return c}
+function lay(){var s=Math.floor(Math.min((G.W-16)/SZ,(G.H-130)/SZ,70));return {s:s,ox:(G.W-s*SZ)/2,oy:92+((G.H-130)-s*SZ)/2}}
+function tap(x,y){if(ph!=='play')return;var L=lay(),c=Math.floor((x-L.ox)/L.s),r=Math.floor((y-L.oy)/L.s);if(c<0||r<0||c>=SZ||r>=SZ)return;var i=r*SZ+c,now=performance.now();if(now<cdUntil)return;cdUntil=now+110;
+ var me=idxOf(N.me.id);if(me<0||owner[i]===me)return;N.toHost({t:'k',i:i},function(f,d){hostClaim(f,d.i)})}
+G.run({title:'領地戦',noScore:true,
+ init:function(){N.start({ready:function(){G.startGame()},msg:function(f,d){if(d.t==='s')onStart(d);else if(d.t==='c')onChange(d);else if(d.t==='e')onEnd();else if(d.t==='lobby')ph='lobby';else if(N.isHost&&d.t==='k')hostClaim(f,d.i)},players:function(){}})},
+ reset:function(){ph='lobby'},
+ down:function(x,y){tap(x,y)},move:function(x,y){if(G.ptr.down)tap(x,y)},
+ update:function(dt){if(ph==='play')tleft=Math.max(0,tleft-dt);for(var k in flash){flash[k]-=dt;if(flash[k]<=0)delete flash[k]}},
+ draw:function(){G.bg('#bfe9ff','#8fd3ff');
+  if(ph==='lobby'){G.rect(0,0,G.W,G.H,'#1f3a7a');var lines=[['🗺️ 領地戦',26,'#fff'],['マスをタップして、じぶんの色の領地を広げよう!',15],['となりあうマスだけ取れるよ。ゆびをなぞってもOK',15],['ぐるっと囲むと、中のマスが全部じぶんのものに!',15,'#ffd23f'],['制限時間 '+DUR+'びょう。いちばん広い人の勝ち',15],['いま '+N.players.length+'人',18,'#fff']];
+   if(N.isHost){if(N.live().length<2)lines.push(['2人以上で始められます',15,'#ff9aa8']);G.panel(lines,N.live().length>=2?['スタート',hostStart]:null)}else{lines.push(['ホストがスタートするのを待ってね',15,'#ffd23f']);G.panel(lines)}return}
+  var L=lay(),me=idxOf(N.me.id),c=cnt();
+  G.rect(L.ox-6,L.oy-6,L.s*SZ+12,L.s*SZ+12,'#2a4a8a',14);
+  for(var i=0;i<SZ*SZ;i++){var x=L.ox+(i%SZ)*L.s,y=L.oy+Math.floor(i/SZ)*L.s,o=owner[i];
+   G.rect(x+1,y+1,L.s-2,L.s-2,o>=0?N.color(ids[o]):'#e8f0ff',4);
+   if(o>=0){G.rect(x+1,y+L.s*.6,L.s-2,L.s*.4-1,'rgba(0,0,0,.14)',4)}
+   if(flash[i])G.rect(x+1,y+1,L.s-2,L.s-2,'rgba(255,255,255,'+Math.min(.9,flash[i]*2.5)+')',4)}
+  // じぶんの印
+  G.text('あなたの色',G.W/2-50,22,13,'#fff');G.circle(G.W/2+20,22,9,N.color(N.me.id));
+  var bw=Math.min(G.W-24,520),bx=(G.W-bw)/2,tot=SZ*SZ;ctx.save();G.rect(bx,44,bw,16,'rgba(0,0,0,.25)',8);var xx=bx;
+  ids.forEach(function(id,k){var w=bw*c[k]/tot;G.rect(xx,44,w,16,N.color(id),0);xx+=w});ctx.restore();
+  ids.forEach(function(id,k){G.text(String(c[k]),bx+bw*(k+.5)/ids.length,74,14,N.color(id),'center',900)});
+  var t=Math.ceil(tleft);G.text(ph==='play'?'のこり '+t+' びょう':'しゅうりょう!',G.W/2,G.H-22,t<=10&&ph==='play'?30:22,t<=10&&ph==='play'?'#c0182f':'#1a2a60');
+  if(ph==='end'){G.rect(0,0,G.W,G.H,'rgba(10,12,40,.78)');var order=ids.map(function(id,k){return {id:id,n:c[k]}}).sort(function(a,b){return b.n-a.n});
+   G.text('🏆 '+N.name(order[0].id)+' の勝ち!',G.W/2,G.H*.28,30,'#fff');
+   order.forEach(function(o,k){var y=G.H*.28+54+k*36;G.circle(G.W/2-110,y,11,N.color(o.id));G.text((k+1)+'. '+N.name(o.id)+(o.id===N.me.id?'(あなた)':''),G.W/2-90,y,18,'#fff','left');G.text(o.n+'マス',G.W/2+120,y,18,'#ffd23f','right')});
+   if(N.isHost)G.button('もう一回',G.W/2-90,G.H-90,180,52,function(){ph='lobby';N.send({t:'lobby'})});else G.text('ホストが「もう一回」を押すのを待ってね',G.W/2,G.H-60,14,'#cfd6ff')}}});
+
+</script></body></html>
