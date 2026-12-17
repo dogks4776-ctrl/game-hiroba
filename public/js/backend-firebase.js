@@ -20,7 +20,7 @@ const {
 } = authM;
 const {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
-  query, where, orderBy, limit, writeBatch, runTransaction, increment, onSnapshot,
+  query, where, orderBy, limit, writeBatch, runTransaction, increment, onSnapshot, arrayUnion, arrayRemove,
 } = fsM;
 
 const app = appM.initializeApp(firebaseConfig);
@@ -334,6 +334,24 @@ const backend = {
     return { id: r.id, ...c };
   }),
   deleteComment: wrap(async (gameId, cid) => { await deleteDoc(doc(db, 'games', gameId, 'comments', cid)); }),
+
+  // ---- ひろば(つぶやき) ----
+  listPosts: wrap(async () => {
+    const s = await getDocs(query(collection(db, 'posts'), orderBy('createdAt', 'desc'), limit(300)));
+    return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  }),
+  addPost: wrap(async ({ text = '', image = '', kind = 'post', gameId = '', gameTitle = '', parentId = '' }) => {
+    if (!current) throw new Error('ログインが必要です');
+    const p = { uid: current.uid, name: current.displayName, avatar: current.avatar, text: String(text).slice(0, 300), image, kind, gameId, gameTitle, parentId, pinned: false, likedBy: [], createdAt: now() };
+    const r = await addDoc(collection(db, 'posts'), p);
+    return { id: r.id, ...p };
+  }),
+  deletePost: wrap(async (id) => { await deleteDoc(doc(db, 'posts', id)); }),
+  togglePostLike: wrap(async (id, liked) => {
+    if (!current) throw new Error('ログインが必要です');
+    await updateDoc(doc(db, 'posts', id), { likedBy: liked ? arrayRemove(current.uid) : arrayUnion(current.uid) });
+  }),
+  setPostPinned: wrap(async (id, pinned) => { await updateDoc(doc(db, 'posts', id), { pinned: !!pinned }); }),
 
   // ---- 通報 ----
   report: wrap(async ({ gameId, gameTitle, commentId = '', commentText = '', reason }) => {

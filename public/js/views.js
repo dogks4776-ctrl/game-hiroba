@@ -260,9 +260,11 @@ export async function viewGame(id) {
 
   const scoreMode = g.scoreMode || 'none';
   const ranking = h('div', { class: 'panel' });
+  let curTop = [];
   const renderRanking = async () => {
     if (scoreMode === 'none') return;
     const [top, mine] = await Promise.all([api.topScores(g.id, scoreMode), api.myBestScore(g.id)]);
+    curTop = top;
     ranking.replaceChildren(
       h('h3', {}, '🏆 ランキング ', h('small', { class: 'muted' }, scoreMode === 'low' ? '(小さいほど上位)' : '(大きいほど上位)')),
       top.length
@@ -280,8 +282,15 @@ export async function viewGame(id) {
       return;
     }
     try {
+      const prev = curTop[0];
       const better = await api.submitScore(g.id, score, scoreMode);
-      if (better) { toast(`ハイスコア更新! ${score}`, 'ok'); renderRanking(); }
+      if (better) {
+        toast(`ハイスコア更新! ${score}`, 'ok'); renderRanking();
+        const beats = !prev || (scoreMode === 'low' ? score < prev.score : score > prev.score);
+        if (beats && (!prev || prev.uid !== state.me.uid) && score > 0) {
+          api.addPost({ kind: 'score', text: `「${g.title}」で1位になったよ! スコア ${score}`, gameId: g.id, gameTitle: g.title }).catch(() => {});
+        }
+      }
     } catch (e) { toast(e.message, 'err'); }
   };
 
@@ -732,7 +741,11 @@ export async function viewEditor({ id = null, parentId = null }) {
     submit.disabled = true; submit.textContent = '保存中…';
     try {
       if (editing) { await api.updateGame(game.id, meta, source); toast('更新しました', 'ok'); go('#/game/' + game.id); }
-      else { const nid = await api.createGame(meta, source); toast('投稿しました!', 'ok'); go('#/game/' + nid); }
+      else {
+        const nid = await api.createGame(meta, source); toast('投稿しました!', 'ok');
+        api.addPost({ kind: 'game', text: '新しいゲームを投稿したよ!', gameId: nid, gameTitle: meta.title }).catch(() => {});
+        go('#/game/' + nid);
+      }
     } catch (err) {
       toast(err.message, 'err');
       submit.disabled = false; submit.textContent = editing ? '更新する' : '投稿する';
@@ -1012,4 +1025,187 @@ if (window.GameHub) GameHub.submitScore(score);`;
         h('li', {}, '「一時停止」ボタンは、ほとんどのゲームで効きます(効かないゲームもあります)。'),
         h('li', {}, 'サイズの目安は200万文字まで。画像は canvas で描くか、小さくして埋め込むと軽くなります。'),
         h('li', {}, '困ったゲームや書き込みを見つけたら、「通報」ボタンで管理者に知らせてください。')))) };
+}
+
+
+// ======================================================================
+// ひろば(つぶやき・返信・自動お知らせ)
+// ======================================================================
+function ago(ms) {
+  const d = Math.max(0, Date.now() - ms), m = Math.floor(d / 60000);
+  if (m < 1) return 'たった今';
+  if (m < 60) return m + '分前';
+  if (m < 1440) return Math.floor(m / 60) + '時間前';
+  if (m < 10080) return Math.floor(m / 1440) + '日前';
+  return fmtDate(ms);
+}
+// 画像を小さくして文字(data URL)にする。Storage を使わないので、小さめにします
+async function compressImage(file, maxW = 720) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, maxW / bmp.width);
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  let q = 0.8, out = c.toDataURL('image/jpeg', q);
+  while (out.length > 150000 && q > 0.3) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+  if (out.length > 190000) throw new Error('画像が大きすぎます。別の画像にしてね');
+  return out;
+}
+const KIND_LABEL = { news: '📢 お知らせ', game: '🎮 新作', score: '👑 1位' };
+
+function postCard(p, ctx) {
+  const { replies, gmap, readonly, refresh } = ctx;
+  const me = state.me, isAdmin = !!(me && me.isAdmin);
+  const mine = me && p.uid === me.uid;
+  const liked = !!(me && (p.likedBy || []).includes(me.uid));
+  const g = p.gameId ? gmap[p.gameId] : null;
+  let open = false;
+  const replyBox = h('div', { class: 'replies hide' });
+  const repliesEl = () => {
+    replyBox.replaceChildren(
+      ...replies.map((r) => h('div', { class: 'reply' },
+        avatar(r.avatar, 'sm'),
+        h('div', { class: 'rbody' },
+          h('div', { class: 'rhead' }, h('a', { href: '#/user/' + r.uid }, r.name), h('span', { class: 'muted' }, ' ' + ago(r.createdAt)),
+            me && (r.uid === me.uid || isAdmin) ? h('button', { class: 'link', type: 'button', onClick: async () => {
+              if (!confirm('この返信を消しますか?')) return;
+              try { await api.deletePost(r.id); refresh(); } catch (e) { toast(e.message, 'err'); }
+            } }, '消す') : null),
+          h('p', {}, r.text)))),
+      me ? (() => {
+        const inp = h('input', { type: 'text', maxlength: 200, placeholder: '返信を書く…' });
+        const send = async () => {
+          const t = inp.value.trim(); if (!t) return;
+          try { await api.addPost({ text: t, parentId: p.id }); inp.value = ''; refresh(); } catch (e) { toast(e.message, 'err'); }
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) send(); });
+        return h('div', { class: 'row reply-form' }, inp, h('button', { class: 'btn small primary', type: 'button', onClick: send }, '返信'));
+      })() : h('p', { class: 'muted' }, 'ログインすると返信できます'));
+  };
+  repliesEl();
+  const likeBtn = h('button', { class: 'pbtn' + (liked ? ' on' : ''), type: 'button', disabled: readonly, onClick: async () => {
+    if (!me) return loginPrompt('いいねするにはログインしてね');
+    try { await api.togglePostLike(p.id, liked); refresh(); } catch (e) { toast(e.message, 'err'); }
+  } }, (liked ? '♥ ' : '♡ ') + (p.likedBy || []).length);
+  const card = h('article', { class: 'post' + (p.pinned ? ' pinned' : '') + (p.kind === 'news' ? ' news' : '') },
+    h('div', { class: 'phead' },
+      avatar(p.avatar),
+      h('div', { class: 'pmeta' },
+        h('a', { class: 'pname', href: '#/user/' + p.uid }, p.name),
+        h('span', { class: 'muted' }, ' ' + ago(p.createdAt))),
+      p.pinned ? h('span', { class: 'badge' }, '📌 ピン留め') : null,
+      KIND_LABEL[p.kind] ? h('span', { class: 'badge genre' }, KIND_LABEL[p.kind]) : null),
+    p.text ? h('p', { class: 'ptext' }, p.text) : null,
+    p.image && /^data:image\//.test(p.image) ? h('img', { class: 'pimg', src: p.image, alt: '', loading: 'lazy' }) : null,
+    p.gameId ? h('a', { class: 'pgame', href: '#/game/' + p.gameId },
+      g ? h('img', { src: safeThumb(g), alt: '' }) : null,
+      h('span', {}, h('b', {}, (g && g.title) || p.gameTitle || 'ゲーム'), h('small', { class: 'muted' }, g ? ' ' + (g.authorName || '') : ' (見つかりません)')),
+      h('span', { class: 'go' }, '▶ あそぶ')) : null,
+    readonly ? null : h('div', { class: 'pact' },
+      likeBtn,
+      h('button', { class: 'pbtn', type: 'button', onClick: () => { open = !open; replyBox.classList.toggle('hide', !open); } }, '💬 ' + replies.length),
+      h('span', { class: 'spacer' }),
+      isAdmin ? h('button', { class: 'pbtn', type: 'button', onClick: async () => { try { await api.setPostPinned(p.id, !p.pinned); refresh(); } catch (e) { toast(e.message, 'err'); } } }, p.pinned ? '📌 外す' : '📌 ピン留め') : null,
+      mine || isAdmin ? h('button', { class: 'pbtn danger', type: 'button', onClick: async () => {
+        if (!confirm('この投稿を消しますか?')) return;
+        try { await api.deletePost(p.id); refresh(); } catch (e) { toast(e.message, 'err'); }
+      } }, '🗑 消す') : null),
+    readonly ? null : replyBox);
+  return card;
+}
+
+async function loadFeed() {
+  const [posts, games] = await Promise.all([api.listPosts(), api.listGames()]);
+  const gmap = {}; games.forEach((g) => { gmap[g.id] = g; });
+  const top = posts.filter((p) => !p.parentId);
+  const byParent = {};
+  posts.filter((p) => p.parentId).sort((a, b) => a.createdAt - b.createdAt).forEach((r) => { (byParent[r.parentId] = byParent[r.parentId] || []).push(r); });
+  top.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt);
+  return { top, byParent, gmap, games };
+}
+
+export async function viewFeed() {
+  let data = await loadFeed();
+  const me = state.me, isAdmin = !!(me && me.isAdmin);
+  const list = h('div', { class: 'feed' });
+  let shown = 40;
+  const refresh = async () => { try { data = await loadFeed(); draw(); } catch (e) { toast(e.message, 'err'); } };
+  const draw = () => {
+    const els = data.top.slice(0, shown).map((p) => postCard(p, { replies: data.byParent[p.id] || [], gmap: data.gmap, readonly: false, refresh }));
+    list.replaceChildren(...(els.length ? els : [h('div', { class: 'empty' }, h('p', {}, 'まだ投稿がありません。最初のひとことを書いてみよう!'))]),
+      data.top.length > shown ? h('button', { class: 'btn', type: 'button', onClick: () => { shown += 40; draw(); } }, 'もっと見る') : null);
+  };
+  // 書くところ
+  let image = '', attach = null, asNews = false;
+  const ta = h('textarea', { rows: 3, maxlength: 200, placeholder: 'いまどうしてる? 新しいゲームや、スコアの自まんもOK!' });
+  const preview = h('div', { class: 'cpreview' });
+  const paintPreview = () => preview.replaceChildren(
+    image ? h('div', { class: 'chip-x' }, h('img', { src: image, alt: '' }), h('button', { class: 'link', type: 'button', onClick: () => { image = ''; paintPreview(); } }, '✕ 画像をはずす')) : null,
+    attach ? h('div', { class: 'chip-x' }, '🎮 ' + attach.title, h('button', { class: 'link', type: 'button', onClick: () => { attach = null; paintPreview(); } }, '✕')) : null);
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hide', onChange: async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { image = await compressImage(f); paintPreview(); } catch (err) { toast(err.message || '画像を読めませんでした', 'err'); }
+  } });
+  const gameSel = h('select', { class: 'hide', onChange: (e) => {
+    attach = data.games.find((g) => g.id === e.target.value) || null; gameSel.classList.add('hide'); e.target.value = ''; paintPreview();
+  } }, h('option', { value: '' }, 'ゲームをえらぶ…'), ...data.games.filter((g) => !g.hidden).map((g) => h('option', { value: g.id }, g.title)));
+  const postBtn = h('button', { class: 'btn primary', type: 'button', onClick: async () => {
+    const text = ta.value.trim();
+    if (!text && !image && !attach) return toast('なにか書いてね', 'err');
+    postBtn.disabled = true;
+    try {
+      await api.addPost({ text, image, kind: asNews ? 'news' : 'post', gameId: attach ? attach.id : '', gameTitle: attach ? attach.title : '' });
+      ta.value = ''; image = ''; attach = null; paintPreview(); toast('投稿しました!', 'ok'); await refresh();
+    } catch (e) { toast(e.message, 'err'); } finally { postBtn.disabled = false; }
+  } }, '投稿');
+  const composer = me ? h('div', { class: 'panel composer' }, ta, preview,
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn small', type: 'button', onClick: () => file.click() }, '🖼 画像'),
+      h('button', { class: 'btn small', type: 'button', onClick: () => gameSel.classList.toggle('hide') }, '🎮 ゲームをはる'),
+      gameSel, file,
+      isAdmin ? h('label', { class: 'check-inline' }, h('input', { type: 'checkbox', onChange: (e) => { asNews = e.target.checked; } }), '📢 お知らせにする') : null,
+      h('span', { class: 'spacer' }), postBtn))
+    : h('div', { class: 'panel' }, h('p', {}, 'ログインすると、投稿や返信ができます。'), h('a', { class: 'btn primary', href: loginUrl('#/feed') }, 'ログイン・登録'));
+  draw();
+  const timer = setInterval(() => { if (!document.hidden && !list.contains(document.activeElement) && !ta.value && document.activeElement !== ta) refresh(); }, 30000);
+  const el = h('div', { class: 'page narrow' },
+    h('h1', {}, 'ひろば'), h('p', { class: 'muted' }, 'みんなのつぶやき、新作ゲーム、1位のお知らせが集まる場所です。'), composer, list);
+  return { el, title: 'ひろば', cleanup: () => clearInterval(timer) };
+}
+
+// ---------- しょうかいページ(入り口) ----------
+export async function viewWelcome() {
+  try { localStorage.setItem('gh_seen', '1'); } catch { /* ignore */ }
+  const [all, feed] = await Promise.all([api.listGames(), loadFeed().catch(() => null)]);
+  const games = all.filter((g) => !g.hidden);
+  const newest = games.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
+  const popular = games.slice().sort((a, b) => ((b.playCount || 0) + (b.likeCount || 0) * 3) - ((a.playCount || 0) + (a.likeCount || 0) * 3)).slice(0, 6);
+  const multi = MULTI_ON ? games.filter((g) => g.multi).slice(0, 6) : [];
+  const plays = games.reduce((n, g) => n + (g.playCount || 0), 0);
+  const sec = (title, sub, items) => items.length ? h('section', { class: 'land-sec' }, h('h2', {}, title), sub ? h('p', { class: 'muted' }, sub) : null, h('div', { class: 'grid' }, items.map((g) => gameCard(g)))) : null;
+  const recent = feed ? feed.top.slice(0, 4) : [];
+  const el = h('div', { class: 'page land' },
+    h('section', { class: 'land-hero' },
+      h('div', { class: 'land-copy' },
+        h('h1', {}, '友達がつくった', h('br'), 'ゲームが、ぜんぶここに。'),
+        h('p', {}, 'スマホ・iPad・パソコンですぐ遊べます。遊ぶだけならログインはいりません。友達と部屋をつくって、オンライン対戦もできます。'),
+        h('div', { class: 'row wrap' },
+          h('a', { class: 'btn primary big', href: '#/' }, '🎮 ゲームで遊ぶ'),
+          state.me ? h('a', { class: 'btn big', href: '#/feed' }, '💬 ひろばを見る') : h('a', { class: 'btn big', href: loginUrl('#/') }, 'ログイン・登録')),
+        h('div', { class: 'stats' },
+          h('div', {}, h('b', {}, String(games.length)), h('span', {}, 'ゲーム')),
+          h('div', {}, h('b', {}, String(games.filter((g) => g.multi).length)), h('span', {}, '対戦ゲーム')),
+          h('div', {}, h('b', {}, String(plays)), h('span', {}, '遊ばれた回数')))),
+      h('div', { class: 'land-thumbs' }, newest.slice(0, 3).map((g, i) => h('a', { href: '#/game/' + g.id, class: 't' + i }, h('img', { src: safeThumb(g), alt: g.title }))))),
+    sec('🆕 新着ゲーム', '', newest),
+    sec('🔥 人気のゲーム', '', popular),
+    sec('👥 友達と対戦', '部屋をつくって、合言葉で友達を呼ぼう。同じWi-Fiに入ると、つながりやすいです。', multi),
+    recent.length ? h('section', { class: 'land-sec' }, h('h2', {}, '💬 ひろばの最近のようす'),
+      h('div', { class: 'feed' }, recent.map((p) => postCard(p, { replies: feed.byParent[p.id] || [], gmap: feed.gmap, readonly: true, refresh: () => {} }))),
+      h('a', { class: 'btn', href: '#/feed' }, 'ひろばをもっと見る')) : null,
+    h('section', { class: 'land-sec steps' }, h('h2', {}, 'はじめかた'),
+      h('div', { class: 'step-row' },
+        h('div', {}, h('b', {}, '1. 遊ぶ'), h('p', {}, 'ゲームをえらんで「あそぶ」を押すだけ。')),
+        h('div', {}, h('b', {}, '2. 登録する'), h('p', {}, 'ユーザー名とパスワードだけ。メールは使いません。')),
+        h('div', {}, h('b', {}, '3. 投稿する'), h('p', {}, 'Claudeなどで作ったゲームを貼りつけて公開できます。')))));
+  return { el, title: '' };
 }

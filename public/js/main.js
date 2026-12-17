@@ -17,6 +17,7 @@ function drawHeader() {
   header.replaceChildren(
     h('a', { class: 'brand', href: '#/' }, h('span', { class: 'logo' }, '🎮'), siteName),
     h('nav', {},
+      h('a', { href: '#/feed' }, 'ひろば'),
       h('a', { href: '#/guide' }, 'ガイド'),
       h('a', { class: 'btn primary small', href: '#/post' }, '＋ 投稿'),
       me && me.isAdmin ? h('a', { href: '#/admin' }, '管理') : null,
@@ -33,7 +34,7 @@ function drawHeader() {
     try { localStorage.setItem('gh_theme', now); } catch { /* ignore */ }
     drawHeader();
   } }, document.documentElement.dataset.theme === 'light' ? '🌙 暗い見た目にする' : '☀️ 明るい見た目にする');
-  footer.replaceChildren(siteName + ' ・ みんなでつくるゲームのひろば ・ ', themeBtn);
+  footer.replaceChildren(siteName + ' ・ みんなでつくるゲームのひろば ・ ', h('a', { href: '#/guide' }, '投稿ガイド'), ' ・ ', h('a', { href: '#/welcome' }, 'このサイトについて'), ' ・ ', themeBtn);
 }
 
 function parse() {
@@ -57,7 +58,13 @@ async function route() {
   let view;
   try {
     const [a, b] = parts;
-    if (!a) view = await V.viewHome();
+    if (!a) {
+      let seen = true;
+      try { seen = !!localStorage.getItem('gh_seen'); } catch { /* ignore */ }
+      view = (!state.me && !seen) ? await V.viewWelcome() : await V.viewHome();
+    }
+    else if (a === 'welcome') view = await V.viewWelcome();
+    else if (a === 'feed') view = await V.viewFeed();
     else if (a === 'game' && b) view = await V.viewGame(b);
     else if (a === 'post') { if (needLogin()) return; view = await V.viewEditor({ parentId: params.get('parent') }); }
     else if (a === 'edit' && b) { if (needLogin()) return; view = await V.viewEditor({ id: b }); }

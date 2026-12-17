@@ -102,6 +102,26 @@ service cloud.firestore {
       }
     }
 
+    // ひろば(つぶやき・返信・自動お知らせ)
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string && request.resource.data.text.size() <= 300
+        && request.resource.data.kind in ['post', 'game', 'score', 'news']
+        && (request.resource.data.kind != 'news' || isAdmin())
+        && request.resource.data.get('image', '').size() <= 200000
+        && request.resource.data.likedBy.size() == 0
+        && request.resource.data.pinned == false;
+      // 管理者は何でも更新OK(ピン留めなど)。ほかの人は「自分のいいね」を付けはずしするだけ
+      allow update: if signedIn() && (
+        isAdmin()
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+            && request.resource.data.likedBy.toSet().difference(resource.data.likedBy.toSet()).hasOnly([request.auth.uid])
+            && resource.data.likedBy.toSet().difference(request.resource.data.likedBy.toSet()).hasOnly([request.auth.uid])));
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
     // 対戦の部屋: 友達どうしをつなぐための「連絡所」(ゲームの動きそのものは、この中を通りません)
     match /rooms/{code} {
       allow read: if signedIn();

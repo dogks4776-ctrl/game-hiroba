@@ -297,3 +297,65 @@ label.multi-row input[type=checkbox] { flex: none; }
 .mention { color: var(--blue); }
 .badge.claude { background: #4a2a63; color: #ffd9f0; }
 :root[data-theme="light"] .badge.claude { background: #f6e0ff; color: #6a2a96; }
+
+/* ひろば(つぶやき) */
+.page.narrow { max-width: 680px; }
+.composer textarea { width: 100%; resize: vertical; }
+.composer .row { margin-top: .5rem; align-items: center; }
+.cpreview .chip-x { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 10px; }
+.cpreview .chip-x img { max-height: 80px; border-radius: 8px; }
+.check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: .3rem; font-size: .9rem; }
+.feed { display: flex; flex-direction: column; gap: .8rem; margin: 1rem 0; }
+.post { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: .8rem .9rem; }
+.post.pinned { border-color: #ffb84a; }
+.post.news { border-color: #ff7aa8; background: linear-gradient(180deg, rgba(255,122,168,.1), transparent); }
+.phead { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.pmeta { flex: 1; min-width: 0; }
+.pname { font-weight: 800; }
+.ptext { margin: .5rem 0; white-space: pre-wrap; word-break: break-word; }
+.pimg { max-width: 100%; max-height: 360px; border-radius: 10px; display: block; margin: .4rem 0; }
+.pgame { display: flex; align-items: center; gap: .7rem; padding: .5rem; border: 1px solid var(--line); border-radius: 12px; margin: .4rem 0; }
+.pgame img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; flex: none; }
+.pgame span:nth-of-type(1) { flex: 1; min-width: 0; }
+.pgame .go { font-weight: 800; color: var(--accent, #ff7aa8); white-space: nowrap; }
+.pact { display: flex; gap: .3rem; align-items: center; margin-top: .3rem; flex-wrap: wrap; }
+.pbtn { min-height: 40px; padding: 0 .7rem; border-radius: 999px; border: 0; background: transparent; color: inherit; font-weight: 700; cursor: pointer; }
+.pbtn.on { color: #ff5d8a; }
+.pbtn.danger { color: #ff8a8a; }
+.replies { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.reply { display: flex; gap: .5rem; margin: .5rem 0; }
+.reply .rbody { flex: 1; min-width: 0; } .reply p { margin: .1rem 0; word-break: break-word; }
+.rhead { font-size: .9rem; } .rhead a { font-weight: 800; }
+.reply-form input { flex: 1; min-height: 42px; }
+/* しょうかいページ */
+.land-hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 1.5rem; align-items: center; padding: 1.5rem 0 1rem; }
+.land-copy h1 { font-size: clamp(1.7rem, 5vw, 2.8rem); line-height: 1.25; margin: 0 0 .6rem; }
+.land-copy p { max-width: 34em; }
+.stats { display: flex; gap: 1.6rem; margin-top: 1.2rem; }
+.stats div { display: flex; flex-direction: column; } .stats b { font-size: 1.7rem; } .stats span { font-size: .8rem; opacity: .75; }
+.land-thumbs { position: relative; aspect-ratio: 16/11; }
+.land-thumbs a { position: absolute; width: 68%; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.45); border: 2px solid rgba(255,255,255,.2); }
+.land-thumbs img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.land-thumbs .t0 { left: 0; top: 0; transform: rotate(-4deg); } .land-thumbs .t1 { right: 0; top: 22%; transform: rotate(3deg); z-index: 2; } .land-thumbs .t2 { left: 8%; bottom: 0; transform: rotate(-1deg); z-index: 3; }
+.land-sec { margin: 2rem 0; } .land-sec h2 { margin: 0 0 .3rem; }
+.step-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.step-row > div { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1rem; }
+@media (max-width: 720px) {
+  .land-hero { grid-template-columns: 1fr; } .land-thumbs { max-width: 420px; }
+  .step-row { grid-template-columns: 1fr; }
+  .pgame img { width: 72px; }
+}
+.hide { display: none !important; }
+.post a, .land a.t0, .land a.t1, .land a.t2 { color: inherit; text-decoration: none; }
+.post a:hover { text-decoration: underline; }
+.post .pgame:hover { text-decoration: none; border-color: var(--accent); }
+.post .pgame .go { color: var(--accent); }
+.rhead .link { margin-left: .5rem; }
+header nav a, header .brand { white-space: nowrap; }
+@media (max-width: 480px) {
+  header .me-name { display: none; }
+  header nav { gap: .5rem; }
+  header .brand { font-size: .95rem; gap: .4rem; }
+  header nav .btn.small { padding: .35rem .6rem; }
+}
+@media (max-width: 480px) { header nav a[href="#/guide"] { display: none; } }

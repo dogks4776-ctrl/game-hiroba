@@ -118,3 +118,8 @@ if (window.GameHub) GameHub.submitScore(score);
 ## 「Claude作」の公式ゲームを追加するとき(開発者向け)
 - `featured-src/*.src.html` に書き、`node tools/build-featured.js` で `public/featured/*.html` に出力します。`/*@COMMON*/` の行は `featured-src/_common.js`(共通部品)に置き換わります。共通部品を使わないゲームは、`public/featured/` に直接HTMLを置きます。
 - `public/featured/index.json` に1件足すと、一覧に出ます(`id` は `f-` で始める)。
+
+## ひろば(つぶやき)としょうかいページ
+- `#/feed` がひろば(投稿・返信・いいね・画像・ゲームのカード貼りつけ)、`#/welcome` がしょうかいページです。初めて来たログイン前の人は、トップに来ると先にしょうかいページが出ます。
+- Firestore の `posts` コレクションを使います。`firestore.rules` を貼り直す必要があります(新作の自動お知らせ、1位の自動お知らせ、管理者の「お知らせ」「ピン留め」も同じ仕組みです)。
+- LINEなどに貼ったときのカードは `public/index.html` の `og:` タグと `public/icons/og.png` です(サイトのトップのみ)。

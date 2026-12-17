@@ -41,7 +41,7 @@ async function seed() {
 async function init() {
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch { S = null; }
   if (!S || !S.users) {
-    S = { users: {}, pw: {}, games: {}, src: {}, likes: {}, comments: {}, reports: {}, scores: {}, admins: {}, session: null };
+    S = { users: {}, pw: {}, games: {}, src: {}, likes: {}, comments: {}, reports: {}, scores: {}, admins: {}, posts: {}, session: null };
     await seed();
     persist();
   }
@@ -167,6 +167,18 @@ const backend = {
     persist();
     return { liked: !!S.likes[id][u.uid], count: g.likeCount };
   },
+
+  async listPosts() { S.posts = S.posts || {}; return Object.entries(S.posts).map(([id, p]) => ({ id, ...clone(p) })).sort((a, b) => b.createdAt - a.createdAt); },
+  async addPost({ text = '', image = '', kind = 'post', gameId = '', gameTitle = '', parentId = '' }) {
+    const u = me(); S.posts = S.posts || {};
+    need(kind !== 'news' || u.isAdmin, '管理者だけです');
+    const id = rid('p');
+    S.posts[id] = { uid: u.uid, name: u.displayName, avatar: u.avatar, text: String(text).slice(0, 300), image, kind, gameId, gameTitle, parentId, pinned: false, likedBy: [], createdAt: Date.now() };
+    persist(); return { id, ...clone(S.posts[id]) };
+  },
+  async deletePost(id) { const u = me(); const p = (S.posts || {})[id]; need(p && (p.uid === u.uid || u.isAdmin), '消せません'); delete S.posts[id]; persist(); },
+  async togglePostLike(id, liked) { const u = me(); const p = S.posts[id]; need(p, 'なし'); p.likedBy = (p.likedBy || []).filter((x) => x !== u.uid); if (!liked) p.likedBy.push(u.uid); persist(); },
+  async setPostPinned(id, pinned) { need(me().isAdmin, '管理者だけです'); S.posts[id].pinned = !!pinned; persist(); },
 
   async listComments(id) { return clone(S.comments[id] || []); },
   async addComment(id, text) {
