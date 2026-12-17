@@ -1126,7 +1126,15 @@ async function loadFeed() {
 }
 
 export async function viewFeed() {
-  let data = await loadFeed();
+  let data;
+  try { data = await loadFeed(); } catch (e) {
+    const denied = /許可|permission/i.test(e.message || '');
+    return { el: h('div', { class: 'page narrow' }, h('h1', {}, 'ひろば'),
+      h('div', { class: 'panel' },
+        h('p', {}, denied ? 'ひろばをひらくための設定(Firebaseのルール)が、まだ更新されていません。' : 'ひろばを読み込めませんでした: ' + e.message),
+        denied ? h('p', { class: 'muted' }, '管理者が、リポジトリの firestore.rules をFirebaseの「ルール」に貼って公開すると、使えるようになります。') : null,
+        h('a', { class: 'btn', href: '#/' }, 'ゲーム一覧にもどる'))), title: 'ひろば' };
+  }
   const me = state.me, isAdmin = !!(me && me.isAdmin);
   const list = h('div', { class: 'xlist' });
   let shown = 40, tab = 'new', q = '', pending = null;
