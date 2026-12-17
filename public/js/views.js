@@ -1052,8 +1052,13 @@ async function compressImage(file, maxW = 720) {
 }
 const KIND_LABEL = { news: '📢 お知らせ', game: '🎮 新作', score: '👑 1位' };
 
+// 文中の #ハッシュタグ を押せるようにする(押すと、そのタグで検索)
+function richText(text, onTag) {
+  return (text || '').split(/(#[^\s#]{1,30})/).map((part) =>
+    /^#[^\s#]/.test(part) && onTag ? h('a', { class: 'xtag', href: 'javascript:void(0)', onClick: (e) => { e.preventDefault(); onTag(part); } }, part) : part);
+}
 function postCard(p, ctx) {
-  const { replies, gmap, readonly, refresh } = ctx;
+  const { replies, gmap, readonly, refresh, onTag } = ctx;
   const me = state.me, isAdmin = !!(me && me.isAdmin);
   const mine = me && p.uid === me.uid;
   const liked = !!(me && (p.likedBy || []).includes(me.uid));
@@ -1103,7 +1108,7 @@ function postCard(p, ctx) {
         KIND_LABEL[p.kind] ? h('span', { class: 'xkind' }, KIND_LABEL[p.kind]) : null,
         h('span', { class: 'spacer' }),
         canMenu ? h('span', { class: 'xmore' }, h('button', { class: 'xbtn', type: 'button', 'aria-label': 'メニュー', onClick: () => menu.classList.toggle('hide') }, '⋯'), menu) : null),
-      p.text ? h('p', { class: 'xtext' }, p.text) : null,
+      p.text ? h('p', { class: 'xtext' }, ...richText(p.text, onTag)) : null,
       p.image && /^data:image\//.test(p.image) ? h('img', { class: 'ximg', src: p.image, alt: '', loading: 'lazy' }) : null,
       p.gameId ? h('a', { class: 'xgame', href: '#/game/' + p.gameId },
         g ? h('img', { src: safeThumb(g), alt: '' }) : h('div', { class: 'ph' }),
@@ -1148,7 +1153,7 @@ export async function viewFeed() {
   };
   const draw = () => {
     const vs = visible();
-    const els = vs.slice(0, shown).map((p) => postCard(p, { replies: data.byParent[p.id] || [], gmap: data.gmap, readonly: false, refresh }));
+    const els = vs.slice(0, shown).map((p) => postCard(p, { replies: data.byParent[p.id] || [], gmap: data.gmap, readonly: false, refresh, onTag: (t) => { q = t; shown = 40; draw(); drawSide(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }));
     list.replaceChildren(...(els.length ? els : [h('div', { class: 'empty' }, h('p', {}, q ? '見つかりませんでした' : 'まだ投稿がありません。最初のポストを書いてみよう!'))]),
       vs.length > shown ? h('button', { class: 'btn xmorebtn', type: 'button', onClick: () => { shown += 40; draw(); } }, 'もっと見る') : null);
   };
@@ -1199,8 +1204,13 @@ export async function viewFeed() {
     const gs = data.games.filter((g) => !g.hidden);
     const trend = gs.slice().sort((a, b) => ((b.playCount || 0) + (b.likeCount || 0) * 3) - ((a.playCount || 0) + (a.likeCount || 0) * 3)).slice(0, 5);
     const fresh = gs.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 3);
+    const tc = {};
+    for (const p of [...data.top, ...Object.values(data.byParent).flat()]) for (const t of (p.text || '').match(/#[^\s#]{1,30}/g) || []) tc[t] = (tc[t] || 0) + 1;
+    const tags = Object.entries(tc).sort((a, b) => b[1] - a[1]).slice(0, 5);
     side.replaceChildren(
       h('div', { class: 'xsearch' }, h('span', {}, '🔎'), h('input', { type: 'search', placeholder: 'ポストを検索', value: q, onInput: (e) => { q = e.target.value.trim(); shown = 40; draw(); } })),
+      ...(tags.length ? [h('div', { class: 'xpanel' }, h('h3', {}, 'ハッシュタグ'),
+        ...tags.map(([t, n]) => h('a', { class: 'xtrend', href: 'javascript:void(0)', onClick: (e) => { e.preventDefault(); q = t; shown = 40; draw(); drawSide(); } }, h('b', {}, t), h('small', { class: 'muted' }, n + '件'))))] : []),
       h('div', { class: 'xpanel' }, h('h3', {}, 'いま人気のゲーム'),
         ...trend.map((g) => h('a', { class: 'xtrend', href: '#/game/' + g.id }, h('small', { class: 'muted' }, (g.genre || 'ゲーム') + (g.multi ? ' ・ 対戦' : '')), h('b', {}, g.title), h('small', { class: 'muted' }, '▶ ' + (g.playCount || 0) + '回あそばれた ♥ ' + (g.likeCount || 0))))),
       h('div', { class: 'xpanel' }, h('h3', {}, '新着ゲーム'),

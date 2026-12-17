@@ -444,3 +444,6 @@ main#app:has(.xwrap) { padding: 0; }
   .xact { gap: 1.4rem; }
 }
 @media (max-width: 640px) { .xwrap { padding-bottom: 70px; } }
+
+.xtag{color:var(--accent,#4f8cff);text-decoration:none;font-weight:600}
+.xtag:hover{text-decoration:underline}
